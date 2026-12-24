@@ -4,6 +4,37 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+A hardening release. No new tools. Three of the changes alter what a caller or an operator sees, so read the first section before upgrading.
+
+### Changed: behaviour you may notice
+
+- **Unknown parameters are refused.** The three tools' input schemas are now closed (`additionalProperties: false`). In 0.1.0 a misspelled parameter was silently dropped: `list_terminals` with `qeury` returned every terminal as if no filter had been asked for. The call now comes back as an `isError` result that names the key, for example `Unrecognized key: "qeury"`. This is a breaking change for any caller that sent extra parameters and relied on them being ignored.
+- **Relative paths in the environment are refused at startup.** `MAKE_THE_FERRY_CACHE_DIR` and `MAKE_THE_FERRY_FEED_PATH` have to be absolute, or be `~` or start with `~/`, which is expanded to the home directory. In 0.1.0 a relative value was read against whatever directory the client started the server in. Now the server prints which variable is wrong to stderr and exits with code 1. If your client config has a relative path in it, the server will not start until you make it absolute.
+- **A relative `XDG_CACHE_HOME` is ignored**, as the XDG Base Directory specification requires, and the default cache directory is used. In 0.1.0 `XDG_CACHE_HOME=relcache` put the cache in `./relcache` under the working directory. The same goes for a relative `LOCALAPPDATA` on Windows.
+- **`MAKE_THE_FERRY_FEED_URL` has to be an `http://` or `https://` URL.** Anything else stops the server at startup. In 0.1.0 a file path there failed later, on the first tool call, as a fetch error.
+- **Unexpected errors no longer reach the model verbatim.** If a tool hit an error it did not expect, 0.1.0 returned the exception's message as the tool result. The full error now goes to stderr and the model gets "Something went wrong inside the server. The details are in its log (stderr), not here." The same applies to an unexpected failure while refreshing the feed, which used to appear in the error text or in `stale_reason`. Deliberate messages are unchanged: an unknown or ambiguous terminal, a date the feed does not cover, a sailing that is not scheduled, the feed host's HTTP status, a timeout, a dropped connection, an unreadable download.
+- The startup line on stderr now says where the schedule comes from and which cache directory was chosen.
+
+### Added
+
+- A release workflow. Publishing a GitHub Release for a tag checks that the tag is the version in `package.json`, runs the checks on the tagged commit, builds an MCP Bundle (`.mcpb`) and attaches it with a `server.json` that carries the bundle's SHA-256. `server.json` now has the matching package entry. Nothing is published to npm or to the MCP Registry.
+- `npm run mcpb` builds that bundle locally.
+- `server.json` is validated against the MCP Registry's JSON Schema in CI and in `npm run check`.
+- A Dependabot config for the pinned actions and for npm, with development dependencies grouped.
+
+### Fixed
+
+- The startup line was printed before the SIGINT and SIGTERM handlers were registered, so a supervisor that waited for the line and sent a signal straight away could kill the process without the transport being closed.
+
+### Tests and CI
+
+- Every test that talks to the server now does so in both protocol eras, 2026-07-28 and the 2025 handshake, and asserts which was negotiated. In 0.1.0 the SDK client's default meant no test sent a single 2026-07-28 request. The tarball smoke test and `npm run e2e` do the same.
+- The stdio tests and the tests of the built binary used to skip themselves when `dist/` was missing. The test run now compiles `dist/` first, so they cannot skip.
+- New tests for the command line (`--version`, `--help`, exit code 2 for an unknown argument), for shutdown on a signal and on end of input, and for stdout carrying nothing but protocol messages.
+- CI audits with mcp-pedant v0.2.0 instead of v0.1.0, with the same pin in `npm run pedant`. v0.2.0 passes the audited server almost no environment, so the recorded feed is now named in `pass-env`, and a step fails if the audit downloaded anything. No new findings: 100/100.
+
 ## [0.1.0] - 2026-12-24
 
 First tagged release.
@@ -29,5 +60,6 @@ These were found between the first commit and the tag. Nothing was released with
 - On Windows the cache went to `~/.cache`. It now goes to `%LOCALAPPDATA%`.
 - Terminal lists were sorted in the host's locale, so the order could differ between machines.
 
-[Unreleased]: https://github.com/ACHultman/make-the-ferry/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ACHultman/make-the-ferry/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/ACHultman/make-the-ferry/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ACHultman/make-the-ferry/releases/tag/v0.1.0

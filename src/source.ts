@@ -8,10 +8,10 @@
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Feed, FeedFormatError, parseFeed } from "./gtfs.js";
-import { SERVER_VERSION } from "./version.js";
+import { SERVER_NAME, SERVER_VERSION } from "./version.js";
 
 export const DEFAULT_FEED_URL = "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip";
 export const USER_AGENT = `make-the-ferry/${SERVER_VERSION} (+https://github.com/ACHultman/make-the-ferry)`;
@@ -72,25 +72,97 @@ interface Held {
   meta: CacheMeta;
 }
 
-/**
- * $XDG_CACHE_HOME wherever it is set. Otherwise %LOCALAPPDATA% on Windows,
- * which is where Windows expects a cache, and ~/.cache everywhere else.
- */
-export function defaultCacheDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  const base =
-    env["XDG_CACHE_HOME"] || (platform === "win32" && env["LOCALAPPDATA"]) || join(homedir(), ".cache");
-  return join(base, "make-the-ferry");
+/** Configuration the server cannot start with. The message is for the person who wrote the client config. */
+export class ConfigError extends Error {
+  override readonly name = "ConfigError";
 }
 
-export function optionsFromEnv(env: NodeJS.ProcessEnv = process.env): FeedSourceOptions {
+const pathsFor = (platform: NodeJS.Platform) => (platform === "win32" ? win32 : posix);
+
+/**
+ * A path from one of this server's own environment variables. One rule:
+ * absolute, or "~" / "~/..." which is expanded against the home directory,
+ * because MCP client configs pass values through without a shell. Anything
+ * else is refused. A server's working directory is whatever the client
+ * happened to start it in, so a relative path names nowhere in particular.
+ */
+export function pathFromEnv(name: string, value: string, platform: NodeJS.Platform, home: string): string {
+  const paths = pathsFor(platform);
+  if (value === "~") return home;
+  if (value.startsWith("~/") || (platform === "win32" && value.startsWith("~\\"))) return paths.join(home, value.slice(2));
+  if (!paths.isAbsolute(value)) {
+    throw new ConfigError(`${name} is "${value}". It has to be an absolute path, or start with ~/.`);
+  }
+  return value;
+}
+
+function urlFromEnv(name: string, value: string): string {
+  let protocol: string | undefined;
+  try {
+    protocol = new URL(value).protocol;
+  } catch {
+    // Not a URL at all. Same message.
+  }
+  if (protocol !== "https:" && protocol !== "http:") {
+    throw new ConfigError(
+      `${name} is "${value}". It has to be an http:// or https:// URL. To read a feed from a file, set MAKE_THE_FERRY_FEED_PATH.`,
+    );
+  }
+  return value;
+}
+
+/**
+ * $XDG_CACHE_HOME wherever it is set to an absolute path. Otherwise
+ * %LOCALAPPDATA% on Windows, which is where Windows expects a cache, and
+ * ~/.cache everywhere else. A relative XDG_CACHE_HOME is ignored, which is
+ * what the XDG Base Directory specification says to do with one.
+ *
+ * Platform and home are arguments so the Windows branches can be tested on
+ * Linux and the other way round.
+ */
+export function defaultCacheDir(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): string {
+  const paths = pathsFor(platform);
+  const absolute = (value: string | undefined): string | undefined => (value && paths.isAbsolute(value) ? value : undefined);
+  const base =
+    absolute(env["XDG_CACHE_HOME"]) ??
+    (platform === "win32" ? absolute(env["LOCALAPPDATA"]) : undefined) ??
+    paths.join(home, ".cache");
+  return paths.join(base, "make-the-ferry");
+}
+
+/** Reads the three settings. Throws ConfigError, at startup, for one that cannot be used. */
+export function optionsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): { url: string; localPath: string | undefined; cacheDir: string } {
+  const feedUrl = env["MAKE_THE_FERRY_FEED_URL"];
+  const feedPath = env["MAKE_THE_FERRY_FEED_PATH"];
+  const cacheDir = env["MAKE_THE_FERRY_CACHE_DIR"];
   return {
-    url: env["MAKE_THE_FERRY_FEED_URL"] || DEFAULT_FEED_URL,
-    localPath: env["MAKE_THE_FERRY_FEED_PATH"] || undefined,
-    cacheDir: env["MAKE_THE_FERRY_CACHE_DIR"] || defaultCacheDir(env),
+    url: feedUrl ? urlFromEnv("MAKE_THE_FERRY_FEED_URL", feedUrl) : DEFAULT_FEED_URL,
+    localPath: feedPath ? pathFromEnv("MAKE_THE_FERRY_FEED_PATH", feedPath, platform, home) : undefined,
+    cacheDir: cacheDir ? pathFromEnv("MAKE_THE_FERRY_CACHE_DIR", cacheDir, platform, home) : defaultCacheDir(env, platform, home),
   };
 }
 
-class RetryableError extends Error {}
+/**
+ * A refresh failure this file raised on purpose: the host said no, the
+ * connection dropped, the download was too big. Its message was written to be
+ * read, and is passed on in the "could not refresh" sentence. Anything else
+ * that escapes a refresh is a bug, and is reported as one.
+ */
+class RefreshError extends Error {}
+
+/** A refresh failure worth another attempt. */
+class RetryableError extends RefreshError {}
+
+/** What a caller is told in place of an exception nobody planned for. The exception itself goes to stderr. */
+const UNEXPECTED_REFRESH = "an unexpected error inside the server. The details are in its log (stderr), not here.";
 
 export class FeedSource {
   readonly #url: string;
@@ -148,7 +220,9 @@ export class FeedSource {
       this.#failure = undefined;
       return this.#snapshot(this.#held);
     } catch (error) {
-      const reason = `Could not refresh the schedule feed: ${describe(error)}`;
+      const expected = error instanceof RefreshError || error instanceof FeedFormatError;
+      if (!expected) console.error(`${SERVER_NAME}: unexpected error while refreshing the schedule feed:`, error);
+      const reason = `Could not refresh the schedule feed: ${expected ? describe(error) : UNEXPECTED_REFRESH}`;
       this.#failure = { at: now, reason };
       if (held) return this.#snapshot(held, reason);
       throw new FeedUnavailableError(reason, { cause: error });
@@ -183,6 +257,7 @@ export class FeedSource {
       } catch (cause) {
         // Say which file, and fail as "no schedule" rather than as a crash.
         const why = cause instanceof FeedFormatError ? ` ${cause.message}` : "";
+        if (!(cause instanceof FeedFormatError)) console.error(`${SERVER_NAME}: unexpected error while reading ${path}:`, cause);
         throw new FeedUnavailableError(`The local schedule feed at ${path} could not be used.${why}`, { cause });
       }
       const at = this.#now().toISOString();
@@ -234,10 +309,10 @@ export class FeedSource {
     if (response.status === 429 || response.status >= 500) {
       throw new RetryableError(`the feed host answered HTTP ${response.status}`);
     }
-    if (!response.ok) throw new Error(`the feed host answered HTTP ${response.status}`);
+    if (!response.ok) throw new RefreshError(`the feed host answered HTTP ${response.status}`);
 
     const declared = Number(response.headers.get("content-length") ?? 0);
-    if (declared > MAX_FEED_BYTES) throw new Error("the feed is implausibly large");
+    if (declared > MAX_FEED_BYTES) throw new RefreshError("the feed is implausibly large");
     const bytes = await readBounded(response, MAX_FEED_BYTES);
 
     // Parse before keeping. A truncated download must not replace a good copy.
@@ -288,7 +363,7 @@ export class FeedSource {
   }
 }
 
-class TooLargeError extends Error {}
+class TooLargeError extends RefreshError {}
 
 /**
  * Read a response body, giving up as soon as it passes `limit`. Content-Length

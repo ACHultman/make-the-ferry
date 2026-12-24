@@ -36,9 +36,11 @@ jobs:
       # `npm ci` runs `prepare`, which builds dist/.
       - run: npm ci
       - run: npm run typecheck
-      # Unit tests run with the network blocked; see test/no-network.ts.
+      # Unit tests run with the network blocked; see test/no-network.ts. The
+      # run compiles dist/ first and drives it over stdio in both protocol eras.
       - run: npm test
-      - run: npm run build
+      - name: server.json is valid against the MCP Registry schema
+        run: npm run validate:server-json
       - name: End to end over stdio, against the recorded feed
         run: npm run e2e
       - name: Packed tarball installs and starts
@@ -48,22 +50,31 @@ jobs:
     name: mcp-pedant audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      # The audit calls list_terminals. Point the server at the recorded feed so
-      # the result does not depend on someone else's server being up.
-      MAKE_THE_FERRY_FEED_PATH: ${{ github.workspace }}/test/fixtures/feed-2026-11-26.zip
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+      # npm ci runs the prepare script, which is the build.
       - run: npm ci
-      - run: npm run build
-      - uses: ACHultman/mcp-pedant@4198c76f6935b5c3ed2d9c7daff56d0f63a1bf3d # v0.1.0
+      # The audit calls list_terminals. Point the server at the recorded feed so
+      # the result does not depend on someone else's server being up, and give
+      # it a cache directory that must still not exist afterwards.
+      - run: |
+          echo "MAKE_THE_FERRY_FEED_PATH=$GITHUB_WORKSPACE/test/fixtures/feed-2026-11-26.zip" >> "$GITHUB_ENV"
+          echo "MAKE_THE_FERRY_CACHE_DIR=$RUNNER_TEMP/pedant-cache" >> "$GITHUB_ENV"
+      # The reviewer is pinned to a release so its rules hold still. Dependabot
+      # proposes the next one; test/release.test.ts holds the pin in
+      # `npm run pedant` to the same release.
+      - uses: ACHultman/mcp-pedant@3d2b3b9fd0ad978807e8808eb0c0e50173e19038 # v0.2.0
         with:
           target: node dist/index.js
           fail-on: low
+          # The audited server gets PATH, HOME and little else unless a variable is named here.
+          pass-env: MAKE_THE_FERRY_FEED_PATH,MAKE_THE_FERRY_CACHE_DIR
+      - name: The audit downloaded nothing
+        run: test ! -e "$MAKE_THE_FERRY_CACHE_DIR"
 
   install:
     name: Install from git, npm ${{ matrix.npm }}

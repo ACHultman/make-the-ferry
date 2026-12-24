@@ -1,6 +1,6 @@
 {
   "name": "make-the-ferry",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "mcpName": "io.github.ACHultman/make-the-ferry",
   "description": "MCP server for BC ferry schedules: next sailings, and when you have to leave the house to make one. Unofficial. Schedules only.",
   "license": "MIT",
@@ -36,12 +36,14 @@
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test && npm run build",
+    "check": "npm run typecheck && npm test && npm run validate:server-json && npm run smoke",
+    "validate:server-json": "node scripts/validate-server-json.mjs",
     "e2e": "node scripts/e2e.mjs",
     "e2e:live": "node scripts/e2e.mjs --live",
     "hero": "node scripts/render-hero.mjs",
     "smoke": "node scripts/smoke-packed.mjs",
-    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.1.0 --fail-on low -- node dist/index.js"
+    "mcpb": "node scripts/build-mcpb.mjs",
+    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.2.0 --fail-on low --pass-env MAKE_THE_FERRY_FEED_PATH,MAKE_THE_FERRY_CACHE_DIR -- node dist/index.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
@@ -52,6 +54,7 @@
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.0.0",
     "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

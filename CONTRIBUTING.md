@@ -8,10 +8,11 @@ Node 22 or later.
 
 ```sh
 npm install        # also builds dist/
-npm run check      # typecheck, tests, build
+npm run check      # typecheck, tests (they compile dist/ first and run in both protocol eras), server.json, tarball smoke
 npm run e2e        # the built server over stdio against the recorded feed; every result checked against its output schema
 npm run smoke      # pack, install the tarball somewhere clean, start it
-npm run pedant     # mcp-pedant audit of the built server; set MAKE_THE_FERRY_FEED_PATH to the fixture to keep it offline
+npm run pedant     # mcp-pedant audit of the built server; set MAKE_THE_FERRY_FEED_PATH to the fixture's absolute path to keep it offline
+npm run mcpb       # build the MCP Bundle and its server.json into build/. Publishes nothing.
 npm run e2e:live   # the same end-to-end against the real feed. One download at most. Not run in CI.
 ```
 
@@ -34,9 +35,17 @@ Tests are offline by construction. `test/no-network.ts` makes any stray network 
 
 - The tool call, as JSON, and the `source` block from the answer. It has the feed version, which is usually the whole story.
 - What you expected, and where the operator publishes it.
-- `npx -y github:ACHultman/make-the-ferry#v0.1.0 --version`, your Node version and your OS.
+- `npx -y github:ACHultman/make-the-ferry#v0.1.1 --version`, your Node version and your OS.
 
 Security problems go through [SECURITY.md](SECURITY.md), not the issue tracker.
+
+## Cutting a release
+
+1. Bump the version in `package.json`, `package-lock.json`, `server.json` (three places) and `src/version.ts`, move the changelog's Unreleased notes under the new version, and change the install commands in the README. `npm test` fails until they all agree.
+2. Merge, then tag the merge commit `vX.Y.Z` (annotated) and push the tag.
+3. Publish a GitHub Release for the tag. `.github/workflows/release.yml` refuses a tag that is not the version in `package.json`, runs the checks on the tagged commit, builds the MCP Bundle, and attaches it with a `server.json` that carries the bundle's SHA-256.
+
+Nothing is published to npm or to the MCP Registry by any of this.
 
 ## The README picture
 

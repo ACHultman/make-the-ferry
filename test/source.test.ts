@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { FeedSource, FeedUnavailableError, USER_AGENT, defaultCacheDir, optionsFromEnv } from "../src/source.js";
+import { ConfigError, DEFAULT_FEED_URL, FeedSource, FeedUnavailableError, USER_AGENT, defaultCacheDir, optionsFromEnv } from "../src/source.js";
 import { FIXTURE_PATH, recordedFeedBytes } from "./helpers.js";
 
 const URL_ = "https://feed.example.test/gtfs.zip";
@@ -139,6 +139,61 @@ describe("FeedSource", () => {
     const { fetch, calls } = origin(new Response("", { status: 404 }));
     await expect(make(fetch).get()).rejects.toThrow(/HTTP 404/);
     expect(calls).toHaveLength(1);
+  });
+
+  describe("a refresh that fails in a way nobody planned for", () => {
+    // A response whose headers throw stands in for any bug between the request and the parse.
+    const bug = new Error("boom at /Users/someone/project/src/source.ts:1");
+    const broken = async () =>
+      ({ status: 200, ok: true, headers: { get: () => { throw bug; } } }) as unknown as Response;
+
+    it("is logged in full to stderr, and the reason handed on does not carry the exception's text", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const failure = await make(broken).get().catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(FeedUnavailableError);
+        expect((failure as Error).message).toBe(
+          "Could not refresh the schedule feed: an unexpected error inside the server. The details are in its log (stderr), not here.",
+        );
+        expect(logged).toHaveBeenCalledWith("make-the-ferry: unexpected error while refreshing the schedule feed:", bug);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("still serves the copy in hand, with a stale reason that says no more than that", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const { fetch } = origin(ok());
+        await make(fetch).get();
+        clock = new Date(clock.getTime() + 7 * 3_600_000);
+        const snapshot = await make(broken).get();
+        expect(snapshot.stamp.stale).toBe(true);
+        expect(snapshot.stamp.staleReason).not.toMatch(/boom|someone/);
+        expect(snapshot.stamp.staleReason).toMatch(/unexpected error inside the server/);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("keeps saying why when the failure is one it knows: the host's answer, a dropped connection, a bad download", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        await expect(make(origin(new Response("", { status: 404 })).fetch).get()).rejects.toThrow(
+          "Could not refresh the schedule feed: the feed host answered HTTP 404",
+        );
+        const reset = new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND feed.example.test") });
+        await expect(make(origin(reset, reset, reset).fetch).get()).rejects.toThrow(
+          "Could not refresh the schedule feed: fetch failed (getaddrinfo ENOTFOUND feed.example.test)",
+        );
+        await expect(make(origin(new Response("not a zip")).fetch).get()).rejects.toThrow(
+          "Could not refresh the schedule feed: The schedule feed is not a readable zip archive.",
+        );
+        expect(logged).not.toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
+    });
   });
 
   it("reports a timeout in plain words", async () => {
@@ -281,29 +336,108 @@ describe("FeedSource", () => {
   });
 
   it("takes its configuration from the environment", () => {
-    expect(optionsFromEnv({ XDG_CACHE_HOME: "/x" })).toMatchObject({
+    expect(optionsFromEnv({ XDG_CACHE_HOME: "/x" }, "linux", "/home/ada")).toMatchObject({
       url: "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip",
-      cacheDir: join("/x", "make-the-ferry"),
+      cacheDir: "/x/make-the-ferry",
       localPath: undefined,
     });
-    expect(optionsFromEnv({ MAKE_THE_FERRY_FEED_PATH: "/f.zip", MAKE_THE_FERRY_CACHE_DIR: "/c", MAKE_THE_FERRY_FEED_URL: "https://m" })).toEqual({
-      url: "https://m",
-      cacheDir: "/c",
-      localPath: "/f.zip",
+    expect(
+      optionsFromEnv(
+        { MAKE_THE_FERRY_FEED_PATH: "/f.zip", MAKE_THE_FERRY_CACHE_DIR: "/c", MAKE_THE_FERRY_FEED_URL: "https://m" },
+        "linux",
+        "/home/ada",
+      ),
+    ).toEqual({ url: "https://m", cacheDir: "/c", localPath: "/f.zip" });
+  });
+});
+
+// A server's working directory is whatever the client happened to start it in,
+// so a relative path from the environment names nowhere in particular. 0.1.0
+// took XDG_CACHE_HOME=relcache and MAKE_THE_FERRY_CACHE_DIR=rel as given.
+describe("paths from the environment", () => {
+  const home = "/home/ada";
+  const linux = (env: NodeJS.ProcessEnv) => optionsFromEnv(env, "linux", home);
+
+  it("takes an absolute path as it is", () => {
+    expect(linux({ MAKE_THE_FERRY_CACHE_DIR: "/srv/cache" }).cacheDir).toBe("/srv/cache");
+    expect(linux({ MAKE_THE_FERRY_FEED_PATH: "/srv/feed.zip" }).localPath).toBe("/srv/feed.zip");
+    expect(optionsFromEnv({ MAKE_THE_FERRY_CACHE_DIR: "C:\\cache" }, "win32", "C:\\Users\\ada").cacheDir).toBe("C:\\cache");
+  });
+
+  it("expands a leading ~, because client configs do not go through a shell", () => {
+    expect(linux({ MAKE_THE_FERRY_CACHE_DIR: "~/ferry" }).cacheDir).toBe("/home/ada/ferry");
+    expect(linux({ MAKE_THE_FERRY_CACHE_DIR: "~" }).cacheDir).toBe("/home/ada");
+    expect(linux({ MAKE_THE_FERRY_FEED_PATH: "~/feeds/bc.zip" }).localPath).toBe("/home/ada/feeds/bc.zip");
+    expect(optionsFromEnv({ MAKE_THE_FERRY_FEED_PATH: "~\\feeds\\bc.zip" }, "win32", "C:\\Users\\ada").localPath).toBe(
+      "C:\\Users\\ada\\feeds\\bc.zip",
+    );
+  });
+
+  it.each([
+    ["MAKE_THE_FERRY_CACHE_DIR", "rel"],
+    ["MAKE_THE_FERRY_CACHE_DIR", "./cache"],
+    ["MAKE_THE_FERRY_FEED_PATH", "feed.zip"],
+    ["MAKE_THE_FERRY_FEED_PATH", "../feed.zip"],
+    ["MAKE_THE_FERRY_FEED_PATH", "~other/feed.zip"],
+  ])("refuses %s=%s instead of reading it against the working directory", (name, value) => {
+    expect(() => linux({ [name]: value })).toThrow(ConfigError);
+    expect(() => linux({ [name]: value })).toThrow(`${name} is "${value}". It has to be an absolute path, or start with ~/.`);
+  });
+
+  it("does not take a Windows drive path for absolute anywhere else, or the other way round", () => {
+    expect(() => linux({ MAKE_THE_FERRY_CACHE_DIR: "C:\\cache" })).toThrow(/has to be an absolute path/);
+    expect(() => optionsFromEnv({ MAKE_THE_FERRY_CACHE_DIR: "cache\\here" }, "win32", "C:\\Users\\ada")).toThrow(/has to be an absolute path/);
+  });
+
+  it.each(["not a url", "feed.zip", "/srv/feed.zip", "file:///srv/feed.zip", "ftp://feed.example.test/gtfs.zip"])(
+    "refuses MAKE_THE_FERRY_FEED_URL=%s, which is not somewhere a feed can be downloaded from",
+    (value) => {
+      expect(() => linux({ MAKE_THE_FERRY_FEED_URL: value })).toThrow(ConfigError);
+      expect(() => linux({ MAKE_THE_FERRY_FEED_URL: value })).toThrow(/has to be an http:\/\/ or https:\/\/ URL.*MAKE_THE_FERRY_FEED_PATH/);
+    },
+  );
+
+  it("accepts http and https feed URLs", () => {
+    expect(linux({ MAKE_THE_FERRY_FEED_URL: "http://localhost:8080/gtfs.zip" }).url).toBe("http://localhost:8080/gtfs.zip");
+    expect(linux({ MAKE_THE_FERRY_FEED_URL: "https://feed.example.test/gtfs.zip" }).url).toBe("https://feed.example.test/gtfs.zip");
+  });
+
+  it("treats an empty variable as unset", () => {
+    expect(linux({ MAKE_THE_FERRY_CACHE_DIR: "", MAKE_THE_FERRY_FEED_PATH: "", MAKE_THE_FERRY_FEED_URL: "" })).toEqual({
+      url: DEFAULT_FEED_URL,
+      cacheDir: "/home/ada/.cache/make-the-ferry",
+      localPath: undefined,
     });
   });
 });
 
 describe("where the cache goes", () => {
-  it("honours XDG_CACHE_HOME on every platform", () => {
-    expect(defaultCacheDir({ XDG_CACHE_HOME: "/x", LOCALAPPDATA: "/local" }, "win32")).toBe(join("/x", "make-the-ferry"));
-    expect(defaultCacheDir({ XDG_CACHE_HOME: "/x" }, "linux")).toBe(join("/x", "make-the-ferry"));
+  const home = "/home/ada";
+  const winHome = "C:\\Users\\ada";
+  const local = "C:\\Users\\ada\\AppData\\Local";
+
+  it("honours an absolute XDG_CACHE_HOME on every platform", () => {
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "D:\\x", LOCALAPPDATA: local }, "win32", winHome)).toBe("D:\\x\\make-the-ferry");
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "/x" }, "linux", home)).toBe("/x/make-the-ferry");
+  });
+
+  it("ignores a relative XDG_CACHE_HOME, as the XDG specification says to", () => {
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "relcache" }, "linux", home)).toBe("/home/ada/.cache/make-the-ferry");
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "./relcache" }, "darwin", home)).toBe("/home/ada/.cache/make-the-ferry");
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "relcache", LOCALAPPDATA: local }, "win32", winHome)).toBe(`${local}\\make-the-ferry`);
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "" }, "linux", home)).toBe("/home/ada/.cache/make-the-ferry");
   });
 
   it("uses %LOCALAPPDATA% on Windows and ~/.cache elsewhere", () => {
-    expect(defaultCacheDir({ LOCALAPPDATA: "/local" }, "win32")).toBe(join("/local", "make-the-ferry"));
-    expect(defaultCacheDir({ LOCALAPPDATA: "/local" }, "darwin")).toBe(join(homedir(), ".cache", "make-the-ferry"));
-    expect(defaultCacheDir({}, "win32")).toBe(join(homedir(), ".cache", "make-the-ferry"));
+    expect(defaultCacheDir({ LOCALAPPDATA: local }, "win32", winHome)).toBe(`${local}\\make-the-ferry`);
+    expect(defaultCacheDir({ LOCALAPPDATA: local }, "darwin", home)).toBe("/home/ada/.cache/make-the-ferry");
+    expect(defaultCacheDir({}, "win32", winHome)).toBe("C:\\Users\\ada\\.cache\\make-the-ferry");
+    expect(defaultCacheDir({ LOCALAPPDATA: "Local" }, "win32", winHome)).toBe("C:\\Users\\ada\\.cache\\make-the-ferry");
+  });
+
+  it("defaults to this machine's platform and home directory, and is absolute", () => {
+    expect(isAbsolute(defaultCacheDir({}))).toBe(true);
+    expect(isAbsolute(defaultCacheDir({ XDG_CACHE_HOME: "relcache" }))).toBe(true);
   });
 });
 

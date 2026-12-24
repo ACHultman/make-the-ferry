@@ -22,7 +22,7 @@ Node 22 or later. CI runs 22, 24 and 26 on Linux, 24 on macOS and Windows. It is
 Claude Code:
 
 ```sh
-claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry#v0.1.0
+claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry#v0.1.1
 ```
 
 Claude Desktop, in `claude_desktop_config.json`:
@@ -32,7 +32,7 @@ Claude Desktop, in `claude_desktop_config.json`:
   "mcpServers": {
     "make-the-ferry": {
       "command": "npx",
-      "args": ["-y", "github:ACHultman/make-the-ferry#v0.1.0"]
+      "args": ["-y", "github:ACHultman/make-the-ferry#v0.1.1"]
     }
   }
 }
@@ -132,13 +132,13 @@ The same answers come back as `structuredContent` with ISO 8601 timestamps (`202
 
 ## More on installing
 
-Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry#v0.1.0`, or clone, `npm install`, and point your client at `node dist/index.js`. `--version` prints the version and exits. `--help` lists the settings.
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry#v0.1.1`, or clone, `npm install`, and point your client at `node dist/index.js`. `--version` prints the version and exits. `--help` lists the settings.
 
-**Pinning.** `#v0.1.0` is a tag, and it is what I would use. Without it you get whatever `main` is on the day npm's cache is cold. To pin a commit instead, use a short SHA (`#45aca0a051f6`). A full 40-character SHA fails under `npx` on npm 10 with "GitFetcher requires an Arborist constructor to pack a tarball". npm 11 and 12 accept it. Releases are listed in [CHANGELOG.md](CHANGELOG.md).
+**Pinning.** `#v0.1.1` is a tag, and it is what I would use. Without it you get whatever `main` is on the day npm's cache is cold. To pin a commit instead, use a short SHA (`#45aca0a051f6`). A full 40-character SHA fails under `npx` on npm 10 with "GitFetcher requires an Arborist constructor to pack a tarball". npm 11 and 12 accept it. Releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
 **npm versions.** CI installs from git with npm 10, 11 and 12 on every commit, from an empty directory with an empty cache. npm 12 refuses git dependencies by default (`EALLOWGIT`). `--allow-git=root` is enough: it allows the package you named and nothing its dependencies ask for. With that flag npm 12 runs this package's `prepare` script, which is the TypeScript build, the same as npm 10 and 11 do.
 
-**The MCP Registry.** There is a `server.json` here, but the server is not in the registry yet. The registry has no package type for "builds from a GitHub repository", so the entry would only link back to this page.
+**The MCP Registry.** There is a `server.json` here, but the server is not in the registry yet. The registry has no package type for "builds from a GitHub repository", so `server.json` points at an MCP Bundle (`.mcpb`) attached to each [GitHub Release](https://github.com/ACHultman/make-the-ferry/releases) from v0.1.1 on. The release workflow builds the bundle from the tagged commit and attaches it with a copy of `server.json` that carries the bundle's SHA-256. CI validates `server.json` against the registry's schema. Nothing is published to the registry or to npm.
 
 ### Settings
 
@@ -146,9 +146,11 @@ All optional, all environment variables.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `MAKE_THE_FERRY_CACHE_DIR` | `$XDG_CACHE_HOME/make-the-ferry` if that is set. Otherwise `%LOCALAPPDATA%\make-the-ferry` on Windows and `~/.cache/make-the-ferry` everywhere else. | Where the downloaded schedule is kept. |
+| `MAKE_THE_FERRY_CACHE_DIR` | `$XDG_CACHE_HOME/make-the-ferry` if that is set to an absolute path. Otherwise `%LOCALAPPDATA%\make-the-ferry` on Windows and `~/.cache/make-the-ferry` everywhere else. | Where the downloaded schedule is kept. |
 | `MAKE_THE_FERRY_FEED_PATH` | unset | Read a GTFS zip from disk and never touch the network. |
-| `MAKE_THE_FERRY_FEED_URL` | the feed below | Use a different GTFS feed URL. |
+| `MAKE_THE_FERRY_FEED_URL` | the feed below | Use a different GTFS feed URL. It has to be `http://` or `https://`. |
+
+**Paths have to be absolute.** `MAKE_THE_FERRY_CACHE_DIR` and `MAKE_THE_FERRY_FEED_PATH` take an absolute path, or one starting with `~/`, which is expanded to your home directory (client config files do not go through a shell, so nothing else would expand it). A relative path such as `cache` or `./feed.zip` is refused: the server prints which variable is wrong to stderr and exits with code 1. A server's working directory is whatever the client happened to start it in, so a relative path would name a different place under each client. A relative `XDG_CACHE_HOME` is ignored and the default is used, which is what the XDG Base Directory specification says to do with one. The server prints where it is reading the schedule from, and the cache directory it chose, to stderr at startup.
 
 ## Where the data comes from
 
@@ -159,7 +161,7 @@ The feed does not state a licence. Its `feed_license` field is empty and I have 
 
 - One download, kept on disk. After six hours the server asks the origin whether the file has changed (a conditional request, usually answered with a 304 and no body). In normal use that is a handful of tiny requests a day.
 - A 15 second timeout, three attempts at most, and a ten minute wait after a failed refresh before trying again. A download is abandoned at 25 MB.
-- A User-Agent that says what this is and where to find it: `make-the-ferry/0.1.0 (+https://github.com/ACHultman/make-the-ferry)`.
+- A User-Agent that says what this is and where to find it: `make-the-ferry/0.1.1 (+https://github.com/ACHultman/make-the-ferry)`.
 - If the origin is unreachable and there is a copy on disk, you get the copy, marked `stale`, with the reason.
 - The feed is not redistributed here, apart from a trimmed copy of eight routes in `test/fixtures` so the tests can run offline.
 
@@ -210,14 +212,14 @@ GTFS times are measured from "noon minus twelve hours" and can run past 24:00, s
 npm install        # also builds dist/
 npm run check      # typecheck, tests (offline; the network is blocked), build
 npm run e2e        # the built server over stdio against the recorded feed
-npm run smoke      # pack it, install the tarball somewhere clean, start it
+npm run smoke      # pack it, install the tarball somewhere clean, run a session in both protocol eras
 npm run pedant     # audit the built server with mcp-pedant
 npm run e2e:live   # the same end-to-end against the real feed; one download at most
 ```
 
 Unit tests run against a recorded, trimmed copy of the feed and a small invented one for the cases the real feed does not contain this season (a three-stop route, calendar exceptions, a by-request stop). `test/no-network.ts` makes any stray network call fail. `scripts/trim-feed.mjs` regenerates the fixture from a full feed.
 
-`npm run e2e` calls every tool with valid arguments and checks each answer against the output schema the server declared, nested fields included. CI also audits the built server with [mcp-pedant](https://github.com/ACHultman/mcp-pedant), pinned to v0.1.0, and fails on anything it finds.
+The in-memory tests, the stdio tests, `npm run e2e` and `npm run smoke` each run once per protocol era, 2026-07-28 and the 2025 handshake, and assert which one was negotiated. `npm run e2e` calls every tool with valid arguments and checks each answer against the output schema the server declared, nested fields included. CI also audits the built server with [mcp-pedant](https://github.com/ACHultman/mcp-pedant), pinned to v0.2.0, and fails on anything it finds.
 
 Windows is covered by CI: the unit tests, the stdio end-to-end and the packed-tarball install all run there. I do not use it day to day, so that is all I can claim.
 
