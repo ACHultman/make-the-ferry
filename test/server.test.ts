@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "../src/server.js";
 import { type FeedSnapshot, FeedUnavailableError } from "../src/source.js";
 import { ERAS, type Era, recordedFeed, snapshotOf, syntheticFeed } from "./helpers.js";
@@ -106,6 +106,40 @@ describe.each(ERAS)("the server over $era", (era) => {
       expect(result.isError).toBe(true);
       expect(result.text).toContain(`Unrecognized key: "${key}"`);
       expect(result.data).toBeUndefined();
+    });
+  });
+
+  describe("a failure nobody planned for", () => {
+    // 0.1.0 rethrew, and the SDK handed the exception's message to the model.
+    it("is logged in full to stderr and reported to the model as a fault in the server, without the exception's text", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const bug = new Error("EACCES: permission denied, open '/Users/someone/.cache/make-the-ferry/feed.zip'");
+        const { call } = await connect({
+          loadFeed: async () => {
+            throw bug;
+          },
+        });
+        const result = await call("next_sailings", { from: "tsawwassen" });
+        expect(result.isError).toBe(true);
+        expect(result.text).toBe("Something went wrong inside the server. The details are in its log (stderr), not here.");
+        expect(result.text).not.toMatch(/EACCES|someone/);
+        expect(logged).toHaveBeenCalledWith("make-the-ferry: unexpected error in next_sailings:", bug);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("leaves a deliberate refusal exactly as it was written, and logs nothing", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const { call } = await connect();
+        const result = await call("next_sailings", { from: "tsawwassen", to: "halifax" });
+        expect(result.text).toBe('No terminal matches "halifax". Call list_terminals to see the 51 it knows.');
+        expect(logged).not.toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
     });
   });
 

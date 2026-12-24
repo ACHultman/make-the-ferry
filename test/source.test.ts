@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { FeedSource, FeedUnavailableError, USER_AGENT, defaultCacheDir, optionsFromEnv } from "../src/source.js";
 import { FIXTURE_PATH, recordedFeedBytes } from "./helpers.js";
@@ -139,6 +139,61 @@ describe("FeedSource", () => {
     const { fetch, calls } = origin(new Response("", { status: 404 }));
     await expect(make(fetch).get()).rejects.toThrow(/HTTP 404/);
     expect(calls).toHaveLength(1);
+  });
+
+  describe("a refresh that fails in a way nobody planned for", () => {
+    // A response whose headers throw stands in for any bug between the request and the parse.
+    const bug = new Error("boom at /Users/someone/project/src/source.ts:1");
+    const broken = async () =>
+      ({ status: 200, ok: true, headers: { get: () => { throw bug; } } }) as unknown as Response;
+
+    it("is logged in full to stderr, and the reason handed on does not carry the exception's text", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const failure = await make(broken).get().catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(FeedUnavailableError);
+        expect((failure as Error).message).toBe(
+          "Could not refresh the schedule feed: an unexpected error inside the server. The details are in its log (stderr), not here.",
+        );
+        expect(logged).toHaveBeenCalledWith("make-the-ferry: unexpected error while refreshing the schedule feed:", bug);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("still serves the copy in hand, with a stale reason that says no more than that", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const { fetch } = origin(ok());
+        await make(fetch).get();
+        clock = new Date(clock.getTime() + 7 * 3_600_000);
+        const snapshot = await make(broken).get();
+        expect(snapshot.stamp.stale).toBe(true);
+        expect(snapshot.stamp.staleReason).not.toMatch(/boom|someone/);
+        expect(snapshot.stamp.staleReason).toMatch(/unexpected error inside the server/);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it("keeps saying why when the failure is one it knows: the host's answer, a dropped connection, a bad download", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        await expect(make(origin(new Response("", { status: 404 })).fetch).get()).rejects.toThrow(
+          "Could not refresh the schedule feed: the feed host answered HTTP 404",
+        );
+        const reset = new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND feed.example.test") });
+        await expect(make(origin(reset, reset, reset).fetch).get()).rejects.toThrow(
+          "Could not refresh the schedule feed: fetch failed (getaddrinfo ENOTFOUND feed.example.test)",
+        );
+        await expect(make(origin(new Response("not a zip")).fetch).get()).rejects.toThrow(
+          "Could not refresh the schedule feed: The schedule feed is not a readable zip archive.",
+        );
+        expect(logged).not.toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
+    });
   });
 
   it("reports a timeout in plain words", async () => {

@@ -38,6 +38,9 @@ export interface ServerDeps {
 /** A failure the caller can act on. Becomes an isError result, not a crash. */
 class Refusal extends Error {}
 
+/** What the model is told when the server itself is at fault. The details go to stderr. */
+export const UNEXPECTED = "Something went wrong inside the server. The details are in its log (stderr), not here.";
+
 const INSTRUCTIONS = [
   "Scheduled sailing times for BC Ferries routes, read from the operator's published GTFS schedule feed.",
   "Unofficial and not affiliated with BC Ferries.",
@@ -211,6 +214,7 @@ export function createServer(deps: ServerDeps): McpServer {
 
   /** Run a tool body, turning expected failures into isError results. */
   async function answer<T extends { caveats: string[] }>(
+    tool: string,
     body: (snapshot: FeedSnapshot, at: Date) => { data: Omit<T, "as_of" | "timezone" | "source"> & { caveats: string[] }; text: string[] },
   ) {
     try {
@@ -227,10 +231,16 @@ export function createServer(deps: ServerDeps): McpServer {
       const lines = [...text, "", ...caveats, sourceLine(source)];
       return { content: [{ type: "text" as const, text: lines.join("\n") }], structuredContent };
     } catch (error) {
+      // Both of these were written to be read by the model: what was wrong, and what would be right.
       if (error instanceof Refusal || error instanceof FeedUnavailableError) {
         return { content: [{ type: "text" as const, text: error.message }], isError: true };
       }
-      throw error;
+      // Anything else is a bug. Rethrowing would hand the exception's message
+      // to the model, which can do nothing with "Cannot read properties of
+      // undefined" or a path under someone's home directory. The whole error
+      // goes to stderr; the model is told the fault is the server's.
+      console.error(`${SERVER_NAME}: unexpected error in ${tool}:`, error);
+      return { content: [{ type: "text" as const, text: UNEXPECTED }], isError: true };
     }
   }
 
@@ -273,7 +283,7 @@ export function createServer(deps: ServerDeps): McpServer {
       annotations: READ_ONLY,
     },
     ({ query }) =>
-      answer((snapshot) => {
+      answer("list_terminals", (snapshot) => {
         const { feed } = snapshot;
         const needle = (query ?? "").toLowerCase();
         const terminals = [...feed.terminals.values()]
@@ -333,7 +343,7 @@ export function createServer(deps: ServerDeps): McpServer {
       annotations: READ_ONLY,
     },
     (input) =>
-      answer((snapshot, at) => {
+      answer("next_sailings", (snapshot, at) => {
         const { feed } = snapshot;
         const from = resolveTerminal(feed, input.from, "departure");
         const to = input.to === undefined ? undefined : resolveTerminal(feed, input.to, "arrival");
@@ -469,7 +479,7 @@ export function createServer(deps: ServerDeps): McpServer {
       annotations: READ_ONLY,
     },
     (input) =>
-      answer((snapshot, at) => {
+      answer("leave_by", (snapshot, at) => {
         const { feed } = snapshot;
         const from = resolveTerminal(feed, input.from, "departure");
         const to = resolveTerminal(feed, input.to, "arrival");

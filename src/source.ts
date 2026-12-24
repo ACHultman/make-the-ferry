@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Feed, FeedFormatError, parseFeed } from "./gtfs.js";
-import { SERVER_VERSION } from "./version.js";
+import { SERVER_NAME, SERVER_VERSION } from "./version.js";
 
 export const DEFAULT_FEED_URL = "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip";
 export const USER_AGENT = `make-the-ferry/${SERVER_VERSION} (+https://github.com/ACHultman/make-the-ferry)`;
@@ -90,7 +90,19 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv = process.env): FeedSource
   };
 }
 
-class RetryableError extends Error {}
+/**
+ * A refresh failure this file raised on purpose: the host said no, the
+ * connection dropped, the download was too big. Its message was written to be
+ * read, and is passed on in the "could not refresh" sentence. Anything else
+ * that escapes a refresh is a bug, and is reported as one.
+ */
+class RefreshError extends Error {}
+
+/** A refresh failure worth another attempt. */
+class RetryableError extends RefreshError {}
+
+/** What a caller is told in place of an exception nobody planned for. The exception itself goes to stderr. */
+const UNEXPECTED_REFRESH = "an unexpected error inside the server. The details are in its log (stderr), not here.";
 
 export class FeedSource {
   readonly #url: string;
@@ -148,7 +160,9 @@ export class FeedSource {
       this.#failure = undefined;
       return this.#snapshot(this.#held);
     } catch (error) {
-      const reason = `Could not refresh the schedule feed: ${describe(error)}`;
+      const expected = error instanceof RefreshError || error instanceof FeedFormatError;
+      if (!expected) console.error(`${SERVER_NAME}: unexpected error while refreshing the schedule feed:`, error);
+      const reason = `Could not refresh the schedule feed: ${expected ? describe(error) : UNEXPECTED_REFRESH}`;
       this.#failure = { at: now, reason };
       if (held) return this.#snapshot(held, reason);
       throw new FeedUnavailableError(reason, { cause: error });
@@ -183,6 +197,7 @@ export class FeedSource {
       } catch (cause) {
         // Say which file, and fail as "no schedule" rather than as a crash.
         const why = cause instanceof FeedFormatError ? ` ${cause.message}` : "";
+        if (!(cause instanceof FeedFormatError)) console.error(`${SERVER_NAME}: unexpected error while reading ${path}:`, cause);
         throw new FeedUnavailableError(`The local schedule feed at ${path} could not be used.${why}`, { cause });
       }
       const at = this.#now().toISOString();
@@ -234,10 +249,10 @@ export class FeedSource {
     if (response.status === 429 || response.status >= 500) {
       throw new RetryableError(`the feed host answered HTTP ${response.status}`);
     }
-    if (!response.ok) throw new Error(`the feed host answered HTTP ${response.status}`);
+    if (!response.ok) throw new RefreshError(`the feed host answered HTTP ${response.status}`);
 
     const declared = Number(response.headers.get("content-length") ?? 0);
-    if (declared > MAX_FEED_BYTES) throw new Error("the feed is implausibly large");
+    if (declared > MAX_FEED_BYTES) throw new RefreshError("the feed is implausibly large");
     const bytes = await readBounded(response, MAX_FEED_BYTES);
 
     // Parse before keeping. A truncated download must not replace a good copy.
@@ -288,7 +303,7 @@ export class FeedSource {
   }
 }
 
-class TooLargeError extends Error {}
+class TooLargeError extends RefreshError {}
 
 /**
  * Read a response body, giving up as soon as it passes `limit`. Content-Length
