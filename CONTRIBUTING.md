@@ -37,3 +37,7 @@ Tests are offline by construction. `test/no-network.ts` makes any stray network 
 - `npx -y github:ACHultman/make-the-ferry#v0.1.0 --version`, your Node version and your OS.
 
 Security problems go through [SECURITY.md](SECURITY.md), not the issue tracker.
+
+## The README picture
+
+The terminal picture at the top of the README is drawn from real output by `scripts/render-hero.mjs`. If you change what the tool prints, run `npm run build && npm run hero`, look at the four files in `.github/readme/`, and commit them. It asks the live feed about now, so the answer changes with the time of day and it is not checked in CI. The header of the script says what is cut and what styling is added.
