@@ -85,6 +85,15 @@ describe("configuration that cannot be used", () => {
 });
 
 describe("the process", () => {
+  // Not on Windows: a signal sent from Node there kills the process outright, with no handler run.
+  it.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM"] as const)("closes cleanly and exits 0 on %s", async (signal) => {
+    const child = spawn(process.execPath, [BIN], { env: env(), stdio: ["pipe", "pipe", "pipe"] });
+    await once(child.stderr, "data");
+    child.kill(signal);
+    const [code, killedBy] = (await once(child, "exit")) as [number | null, string | null];
+    expect({ code, killedBy }).toEqual({ code: 0, killedBy: null });
+  });
+
   it("writes only protocol messages to stdout, and exits when stdin closes", async () => {
     const child = spawn(process.execPath, [BIN], { env: env(), stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";

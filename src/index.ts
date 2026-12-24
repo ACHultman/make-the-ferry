@@ -50,15 +50,15 @@ function main(): void {
     onerror: (error) => console.error(`${SERVER_NAME}: ${error.message}`),
   });
 
-  // stdout belongs to the protocol. Anything for a human goes to stderr.
-  const from = options.localPath ? `schedule read from ${options.localPath}` : `schedule from ${options.url}, cache in ${options.cacheDir}`;
-  console.error(`${SERVER_NAME} ${SERVER_VERSION} on stdio, ${from}`);
-
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
       void handle.close().finally(() => process.exit(0));
     });
   }
+
+  // stdout belongs to the protocol. Anything for a human goes to stderr.
+  const from = options.localPath ? `schedule read from ${options.localPath}` : `schedule from ${options.url}, cache in ${options.cacheDir}`;
+  console.error(`${SERVER_NAME} ${SERVER_VERSION} on stdio, ${from}`);
 }
 
 try {

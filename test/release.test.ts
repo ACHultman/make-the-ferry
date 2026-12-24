@@ -2,7 +2,7 @@
  * The version is written down in four places. They have to agree, and the
  * built binary has to say the same thing when asked.
  */
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -36,19 +36,30 @@ describe("the version", () => {
 
 // test/build.ts compiled it before any test ran. Nothing here skips.
 describe("the built binary", () => {
-  const run = (...args: string[]) => execFileSync(process.execPath, [BIN, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const run = (...args: string[]) => spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", input: "" });
 
-  it("prints its version and exits", () => {
-    expect(run("--version")).toBe(`${pkg.version}\n`);
+  it.each(["--version", "-v"])("prints its version for %s and exits", (flag) => {
+    expect(run(flag)).toMatchObject({ status: 0, stdout: `${pkg.version}\n`, stderr: "" });
   });
 
-  it("prints help that names the environment variables", () => {
-    const help = run("--help");
-    for (const name of ["MAKE_THE_FERRY_CACHE_DIR", "MAKE_THE_FERRY_FEED_PATH", "MAKE_THE_FERRY_FEED_URL"]) expect(help).toContain(name);
-    expect(help).toMatch(/have to be absolute, or start with ~\//);
+  it.each(["--help", "-h"])("prints help for %s that names the environment variables and the rule for paths", (flag) => {
+    const help = run(flag);
+    expect(help).toMatchObject({ status: 0, stderr: "" });
+    for (const name of ["MAKE_THE_FERRY_CACHE_DIR", "MAKE_THE_FERRY_FEED_PATH", "MAKE_THE_FERRY_FEED_URL"]) expect(help.stdout).toContain(name);
+    expect(help.stdout).toMatch(/have to be absolute, or start with ~\//);
   });
 
-  it("refuses an argument it does not know instead of sitting on stdin", () => {
-    expect(() => run("--verison")).toThrow(/unknown argument/);
+  it.each(["--verison", "serve", "-x"])("refuses %s, which it does not know, instead of sitting on stdin", (arg) => {
+    const result = run(arg);
+    // Exit code 2, nothing on stdout, and no server: a started server would have printed its "on stdio" line.
+    expect(result).toMatchObject({ status: 2, stdout: "", stderr: `make-the-ferry: unknown argument "${arg}". Try --help.\n` });
+  });
+
+  it("ends by returning, not by calling process.exit, which can cut off output still in a pipe", () => {
+    const entry = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+    // The one process.exit left is in the signal handler, after the transport has closed.
+    expect(entry.match(/process\.exit\(\d/g)).toHaveLength(1);
+    expect(entry).toMatch(/handle\.close\(\)\.finally\(\(\) => process\.exit\(0\)\)/);
+    expect(entry).toMatch(/onerror:/);
   });
 });
