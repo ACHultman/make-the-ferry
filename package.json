@@ -1,6 +1,7 @@
 {
   "name": "make-the-ferry",
   "version": "0.1.0",
+  "mcpName": "io.github.ACHultman/make-the-ferry",
   "description": "MCP server for BC ferry schedules: next sailings, and when you have to leave the house to make one. Unofficial. Schedules only.",
   "license": "MIT",
   "author": "Adam Hultman",
@@ -35,7 +36,11 @@
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "e2e:live": "node scripts/e2e-live.mjs"
+    "check": "npm run typecheck && npm test && npm run build",
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:live": "node scripts/e2e.mjs --live",
+    "smoke": "node scripts/smoke-packed.mjs",
+    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.1.0 --fail-on low -- node dist/index.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
@@ -45,6 +50,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.0.0",
+    "ajv": "^8.20.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
