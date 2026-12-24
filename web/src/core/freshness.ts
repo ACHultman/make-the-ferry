@@ -7,7 +7,7 @@
  * time. Being offline with a recent copy is said plainly, and is not an alarm.
  */
 import { type LocalDate, compactDate, formatDuration, localDateOf, parseDate, formatDay } from "../../../src/time.js";
-import { holidayNear } from "./holidays.js";
+import { holidayWarning } from "../../../src/holidays.js";
 
 /** The build runs every six hours. Seven missed runs in a row is not a blip. */
 export const STALE_AFTER_MS = 48 * 3_600_000;
@@ -129,22 +129,19 @@ export function assessTrust(data: TrustInput, now: Date, link: Link): Trust {
 /**
  * The schedule is fresh, and still not to be trusted: a date on show is near a
  * public holiday and the feed has no date-specific exceptions, so what it has
- * for that date is the ordinary weekly timetable. See holidays.ts for why.
+ * for that date is the ordinary weekly timetable. See src/holidays.ts for why.
  * Anything already loud (old data, a wrong clock) stays as it is.
  */
 export function holidayTrust(trust: Trust, feedHasExceptions: boolean, dates: readonly LocalDate[]): Trust {
-  if (trust.loud || feedHasExceptions) return trust;
-  const holiday = dates.map(holidayNear).find((found) => found !== undefined);
-  if (!holiday) return trust;
+  if (trust.loud) return trust;
+  const warning = holidayWarning(feedHasExceptions, dates);
+  if (!warning) return trust;
   return {
     ...trust,
     level: "holiday",
     loud: true,
     blocked: false,
-    title: "Holiday week: these may not be the real times",
-    detail:
-      `It is close to ${holiday.name}. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. ` +
-      "Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave." +
-      (trust.level === "offline" ? " You are also offline, so this copy has not been checked against the site just now." : ""),
+    title: warning.title,
+    detail: warning.detail + (trust.level === "offline" ? " You are also offline, so this copy has not been checked against the site just now." : ""),
   };
 }

@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { type CutoffRule, resolveCutoff } from "./cutoffs.js";
+import { holidayWarning } from "./holidays.js";
 import {
   type Feed,
   type Sailing,
@@ -94,6 +95,19 @@ const envelope = {
   source: sourceSchema,
   caveats: z.array(z.string()).describe("What this answer does not know. Pass these on."),
 };
+
+const holidayWarningSchema = z
+  .object({
+    holiday: z.string().describe("The BC public holiday the dates in this answer are close to."),
+    holiday_date: z.string().describe("That holiday's date, YYYY-MM-DD."),
+    title: z.string(),
+    detail: z.string().describe("Why the times may be wrong and what to do about it. Pass this on before the times."),
+  })
+  .nullable()
+  .describe(
+    "Set when a date in this answer is within four days before to three days after a BC public holiday and the feed carries no date-specific exceptions. " +
+      "The times are then the ordinary weekly ones and may not be the real ones. Null otherwise.",
+  );
 
 const sailingSchema = z.object({
   departs_at: z.string().describe("Scheduled departure, ISO 8601 with the Vancouver offset."),
@@ -249,6 +263,20 @@ export function createServer(deps: ServerDeps): McpServer {
     }
   }
 
+  /**
+   * The same warning the web app shows, for the same dates: the day asked
+   * about and the days of the sailings in the answer. One sentence for the
+   * text, above the times, and one field for the structured result.
+   */
+  const holidayNote = (feed: Feed, dates: readonly LocalDate[]): { field: z.infer<typeof holidayWarningSchema>; lines: string[] } => {
+    const warning = holidayWarning(hasDateExceptions(feed), dates);
+    if (!warning) return { field: null, lines: [] };
+    return {
+      field: { holiday: warning.holiday.name, holiday_date: formatDate(warning.holiday.date), title: warning.title, detail: warning.detail },
+      lines: [`${warning.title}. ${warning.detail}`, ""],
+    };
+  };
+
   const baseCaveats = (feed: Feed): string[] => {
     const caveats = [CAVEAT_SCHEDULE_ONLY];
     if (!hasDateExceptions(feed)) {
@@ -342,6 +370,7 @@ export function createServer(deps: ServerDeps): McpServer {
         whole_day: z.boolean().describe("True when the answer is limited to one calendar date."),
         sailings: z.array(sailingSchema.extend({ departs_in_minutes: z.number().int() })),
         next_after: sailingSchema.nullable().describe("When nothing sails in the window: the next sailing that does."),
+        holiday_warning: holidayWarningSchema,
         ...envelope,
       }),
       annotations: READ_ONLY,
@@ -373,7 +402,8 @@ export function createServer(deps: ServerDeps): McpServer {
         const heading =
           `${from.name} to ${to ? to.name : "anywhere"}, ` +
           (wholeDay ? `${formatDay(date)}${input.after ? ` from ${formatClock(start)}` : ""}` : `from ${formatDay(date)} ${formatClock(start)}`);
-        const text = [heading, ""];
+        const holiday = holidayNote(feed, [date, ...[...sailings, ...(nextAfter ? [nextAfter] : [])].map((s) => localDateOf(s.departure))]);
+        const text = [heading, "", ...holiday.lines];
         let lastDate = formatDate(date);
         for (const s of sailings) {
           const local = formatDate(localDateOf(s.departure));
@@ -404,6 +434,7 @@ export function createServer(deps: ServerDeps): McpServer {
             whole_day: wholeDay,
             sailings: sailings.map((s) => ({ ...describeSailing(s), departs_in_minutes: minutesBetween(at, s.departure) })),
             next_after: nextAfter ? describeSailing(nextAfter) : null,
+            holiday_warning: holiday.field,
             caveats: baseCaveats(feed),
           },
           text,
@@ -478,6 +509,7 @@ export function createServer(deps: ServerDeps): McpServer {
           .int()
           .nullable()
           .describe("Index into options of the first sailing still makeable, or null if none is."),
+        holiday_warning: holidayWarningSchema,
         ...envelope,
       }),
       annotations: READ_ONLY,
@@ -542,9 +574,11 @@ export function createServer(deps: ServerDeps): McpServer {
         const plans = sailings.map((sailing) => planLeave(sailing, inputs, at));
         const recommended = plans.findIndex((p) => p.verdict !== "too_late");
 
+        const holiday = holidayNote(feed, [date, ...sailings.map((s) => localDateOf(s.departure))]);
         const text = [
           `${from.name} to ${to.name}, ${mode === "vehicle" ? "driving on" : "walking on"}, ${hasBooking ? "with" : "without"} a booking.`,
           "",
+          ...holiday.lines,
         ];
         for (const p of plans) {
           const sailing = clock(p.sailing.departure);
@@ -593,6 +627,7 @@ export function createServer(deps: ServerDeps): McpServer {
               verdict: p.verdict,
             })),
             recommended: recommended === -1 ? null : recommended,
+            holiday_warning: holiday.field,
             caveats,
           },
           text,

@@ -8,6 +8,15 @@ import { ERAS, type Era, recordedFeed, snapshotOf, syntheticFeed } from "./helpe
 
 /** Thursday 24 December 2026, 13:05 in Vancouver. */
 const THURSDAY_1305 = new Date("2026-12-24T20:05:00Z");
+/** Thursday 14 January 2027, 13:05 in Vancouver. No public holiday within a week of it. */
+const ORDINARY_THURSDAY_1305 = new Date("2027-01-14T20:05:00Z");
+
+/** The web app's warning, word for word. web/e2e/holiday.spec.ts pins the same title. */
+const HOLIDAY_TITLE = "Holiday week: these may not be the real times";
+const HOLIDAY_DETAIL =
+  "It is close to Christmas Day. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. " +
+  "Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave.";
+const CHRISTMAS_WARNING = { holiday: "Christmas Day", holiday_date: "2026-12-25", title: HOLIDAY_TITLE, detail: HOLIDAY_DETAIL };
 
 interface Options {
   now?: Date;
@@ -191,6 +200,7 @@ describe.each(ERAS)("the server over $era", (era) => {
         whole_day: false,
         searched_from: "2026-12-24T13:05:00-07:00",
         next_after: null,
+        holiday_warning: CHRISTMAS_WARNING,
       });
       expect(data.source).toEqual({
         name: "BC Ferries GTFS schedule feed",
@@ -210,6 +220,8 @@ describe.each(ERAS)("the server over $era", (era) => {
       expect(text).toBe(
         [
           "Vancouver (Tsawwassen) to Victoria (Swartz Bay), from Thu 24 Dec 13:05",
+          "",
+          `${HOLIDAY_TITLE}. ${HOLIDAY_DETAIL}`,
           "",
           "14:00, arrives 15:35 (1 h 35 min)",
           "15:00, arrives 16:35 (1 h 35 min)",
@@ -347,6 +359,72 @@ describe.each(ERAS)("the server over $era", (era) => {
     });
   });
 
+  describe("near a public holiday, while the feed carries no holiday changes", () => {
+    const route = { from: "tsawwassen", to: "swartz bay" };
+
+    it("declares the warning in the output schema of the two tools that give times, and not the third", async () => {
+      const { tools } = await connect();
+      const declared = (name: string) => Object.keys(tools.find((t) => t.name === name)!.outputSchema!.properties!);
+      expect(declared("next_sailings")).toContain("holiday_warning");
+      expect(declared("leave_by")).toContain("holiday_warning");
+      expect(declared("list_terminals")).not.toContain("holiday_warning");
+    });
+
+    it("says nothing on an ordinary day", async () => {
+      const { call } = await connect({ now: ORDINARY_THURSDAY_1305 });
+      const next = await call("next_sailings", route);
+      expect(next.data.holiday_warning).toBeNull();
+      expect(next.text).not.toContain("Holiday week");
+      const leave = await call("leave_by", { ...route, drive_minutes: 40 });
+      expect(leave.data.holiday_warning).toBeNull();
+      expect(leave.text).not.toContain("Holiday week");
+    });
+
+    it("warns when the date asked about is near a holiday, weeks ahead of today", async () => {
+      // Family Day 2027 is Monday 15 February. The 12th is three days before it.
+      const { call } = await connect({ now: ORDINARY_THURSDAY_1305 });
+      const expected = { holiday: "Family Day", holiday_date: "2027-02-15", title: HOLIDAY_TITLE };
+      const next = await call("next_sailings", { ...route, date: "2027-02-12" });
+      expect(next.data.holiday_warning).toMatchObject(expected);
+      expect(next.text.split("\n")[2]).toMatch(/^Holiday week: these may not be the real times\. It is close to Family Day\. /);
+      const leave = await call("leave_by", { ...route, drive_minutes: 40, date: "2027-02-12", sailing_time: "15:00" });
+      expect(leave.data.holiday_warning).toMatchObject(expected);
+      expect(leave.text.split("\n")[2]).toMatch(/^Holiday week: these may not be the real times\. It is close to Family Day\. /);
+    });
+
+    it("keeps to the window: four days before a holiday to three days after", async () => {
+      const { call } = await connect({ now: ORDINARY_THURSDAY_1305 });
+      const warned = async (date: string) => (await call("next_sailings", { ...route, date })).data.holiday_warning !== null;
+      expect(await warned("2027-02-10")).toBe(false);
+      expect(await warned("2027-02-11")).toBe(true);
+      expect(await warned("2027-02-18")).toBe(true);
+      expect(await warned("2027-02-19")).toBe(false);
+    });
+
+    it("puts the warning above the times, and leaves the times in", async () => {
+      const { call } = await connect();
+      const { text, data } = await call("next_sailings", route);
+      expect(text.indexOf("Holiday week")).toBeGreaterThan(0);
+      expect(text.indexOf("Holiday week")).toBeLessThan(text.indexOf("14:00, arrives"));
+      expect(data.sailings).toHaveLength(5);
+      // The standing caveat is still there. The warning is in addition to it.
+      expect(data.caveats).toContain("This feed version carries no date-specific exceptions, so holiday changes will not show.");
+    });
+
+    it("does not warn when the feed has date-specific exceptions, because then it may have the holiday timetable", async () => {
+      // The synthetic feed has calendar_dates rows. 24 December 2026 is as near a holiday as it gets.
+      const feed = syntheticFeed();
+      const { call } = await connect({ snapshot: (t) => snapshotOf(feed, t) });
+      const next = await call("next_sailings", { from: "alder", to: "cedar cove" });
+      expect(next.isError).toBe(false);
+      expect(next.data.holiday_warning).toBeNull();
+      expect(next.text).not.toContain("Holiday week");
+      const leave = await call("leave_by", { from: "alder", to: "cedar cove", drive_minutes: 15 });
+      expect(leave.data.holiday_warning).toBeNull();
+      expect(leave.text).not.toContain("Holiday week");
+    });
+  });
+
   describe("leave_by", () => {
     it("works back from the sailing through cutoff, drive and buffer", async () => {
       const { call } = await connect();
@@ -373,9 +451,12 @@ describe.each(ERAS)("the server over $era", (era) => {
       });
       expect(data.recommended).toBe(1);
       expect(data).toMatchObject({ travel_mode: "vehicle", has_booking: true, drive_minutes: 40, buffer_minutes: 10 });
+      expect(data.holiday_warning).toEqual(CHRISTMAS_WARNING);
       expect(text).toBe(
         [
           "Vancouver (Tsawwassen) to Victoria (Swartz Bay), driving on, with a booking.",
+          "",
+          `${HOLIDAY_TITLE}. ${HOLIDAY_DETAIL}`,
           "",
           "14:00: too late. You needed to leave by 12:40, 25 min ago.",
           "15:00: leave by 13:40. That is in 35 min. Not before 13:20, or you arrive before check-in opens.",
