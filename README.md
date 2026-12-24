@@ -1,0 +1,205 @@
+# make-the-ferry
+
+An MCP server that answers two questions about BC ferries: when is the next sailing, and when do I have to leave the house to be on it.
+
+It reads the published schedule. It cannot tell you whether the 3:00 is full. (It is. It is always full.)
+
+Not affiliated with, endorsed by, or connected to BC Ferries. This is an unofficial tool built on a public schedule file. For anything that matters, check [bcferries.com](https://www.bcferries.com/) before you get in the car.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `list_terminals` | The terminals in the schedule and where each one sails directly. |
+| `next_sailings` | Scheduled departures between two terminals. The next few from now, or a whole day if you give a date. |
+| `leave_by` | Works back from a sailing to the time you have to leave: departure, minus the terminal's check-in cutoff, minus your drive, minus a buffer. |
+
+All three are read-only. Every answer carries the feed version it came from, when that copy was downloaded, when it was last confirmed current, and a list of what it does not know. Expected failures (a terminal name that matches three places, a date the schedule does not cover) come back as `isError` results with enough detail for the model to fix the call.
+
+Terminals are matched by name. "tsawwassen" is enough. "nanaimo" is three different terminals, so you get a question back instead of a guess.
+
+## What it looks like
+
+Real output, captured over stdio against the live feed on 24 December 2026 at about 00:25 in Vancouver, which is why everything is hours away.
+
+```
+> next_sailings {"from":"tsawwassen","to":"swartz bay","date":"2026-12-24","after":"13:00"}
+Vancouver (Tsawwassen) to Victoria (Swartz Bay), Thu 24 Dec from 13:00
+
+13:00, arrives 14:35 (1 h 35 min)
+14:00, arrives 15:35 (1 h 35 min)
+15:00, arrives 16:35 (1 h 35 min)
+17:00, arrives 18:35 (1 h 35 min)
+18:00, arrives 19:35 (1 h 35 min)
+19:00, arrives 20:35 (1 h 35 min)
+21:00, arrives 22:35 (1 h 35 min)
+
+Scheduled times only. No delays, cancellations, or how full a sailing is.
+This feed version carries no date-specific exceptions, so holiday changes will not show.
+Source: BC Ferries GTFS schedule feed, version "UTC: 26-Nov-2026 18:27", last checked just now.
+```
+
+```
+> leave_by {"from":"tsawwassen","to":"swartz bay","drive_minutes":40,"has_booking":true,"sailing_time":"15:00"}
+Vancouver (Tsawwassen) to Victoria (Swartz Bay), driving on, with a booking.
+
+15:00: leave by 13:40. That is in 13 h 14 min. Not before 13:20, or you arrive before check-in opens.
+17:00: leave by 15:40. That is in 15 h 14 min. Not before 15:20, or you arrive before check-in opens.
+
+Working: departure, minus 30 min cutoff, minus 40 min drive, minus 10 min buffer.
+Booking check-in for vehicles at Vancouver (Tsawwassen) opens 60 and closes 30 minutes before the scheduled departure. (Operator's terminal page, as read 2026-03-03. Not live.)
+
+Scheduled times only. No delays, cancellations, or how full a sailing is.
+This feed version carries no date-specific exceptions, so holiday changes will not show.
+Source: BC Ferries GTFS schedule feed, version "UTC: 26-Nov-2026 18:27", last checked just now.
+```
+
+```
+> leave_by {"from":"horseshoe bay","to":"langdale","drive_minutes":25}
+Horseshoe Bay (Vancouver) to Langdale (Gibsons), driving on, without a booking.
+
+07:30: leave by 06:45. That is in 6 h 20 min.
+09:50: leave by 09:05. That is in 8 h 40 min.
+12:10: leave by 11:25. That is in 11 h.
+
+Working: departure, minus 10 min cutoff, minus 25 min drive, minus 10 min buffer.
+Ticket sales and check-in for vehicles at Horseshoe Bay (Vancouver) close 10 minutes before the scheduled departure. (Operator's terminal page, as read 2026-12-05. Not live.)
+
+Making the cutoff without a booking gets you into the line-up. It does not get you onto the boat.
+Scheduled times only. No delays, cancellations, or how full a sailing is.
+This feed version carries no date-specific exceptions, so holiday changes will not show.
+Source: BC Ferries GTFS schedule feed, version "UTC: 26-Nov-2026 18:27", last checked just now.
+```
+
+```
+> next_sailings {"from":"nanaimo","to":"vancouver"}  [isError]
+"nanaimo" could be more than one departure terminal: Departure Bay (Nanaimo) (departure-bay-nanaimo); Duke Point (duke-point); Nanaimo Harbour (nanaimo-harbour). Say which.
+```
+
+The same answers come back as `structuredContent` with ISO 8601 timestamps (`2026-12-24T15:00:00-07:00`), the cutoff rule and its source, and a `source` block:
+
+```json
+{
+  "name": "BC Ferries GTFS schedule feed",
+  "publisher": "Trillium Solutions, Inc.",
+  "url": "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip",
+  "license": "not stated by the publisher",
+  "feed_version": "UTC: 26-Nov-2026 18:27",
+  "valid_from": "2026-11-26",
+  "valid_to": "2027-03-31",
+  "downloaded_at": "2026-12-24T00:24:57-07:00",
+  "last_checked_at": "2026-12-24T00:24:57-07:00",
+  "last_modified": "2026-11-26T11:45:53-07:00",
+  "age_minutes": 0,
+  "stale": false,
+  "stale_reason": null
+}
+```
+
+## Install
+
+Needs Node 22 or newer. It is not on npm; `npx` builds it from this repository.
+
+Claude Code:
+
+```sh
+claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "make-the-ferry": {
+      "command": "npx",
+      "args": ["-y", "github:ACHultman/make-the-ferry"]
+    }
+  }
+}
+```
+
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry`, or clone, `npm install`, and point your client at `node dist/index.js`.
+
+npm 12 does not install from git unless told to. Add `--allow-git=all` after `-y` in the commands above.
+
+### Settings
+
+All optional, all environment variables.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `MAKE_THE_FERRY_CACHE_DIR` | `$XDG_CACHE_HOME/make-the-ferry` or `~/.cache/make-the-ferry` | Where the downloaded schedule is kept. |
+| `MAKE_THE_FERRY_FEED_PATH` | unset | Read a GTFS zip from disk and never touch the network. |
+| `MAKE_THE_FERRY_FEED_URL` | the feed below | Use a different GTFS feed URL. |
+
+## Where the data comes from
+
+**The schedule** is the GTFS feed published for BC Ferries at
+`https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip`. Trillium is the agency's GTFS vendor, and the [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-690) lists the feed as official. It is one 75 kB zip that changes a few times a season.
+
+The feed does not state a licence. Its `feed_license` field is empty and I have not found terms for it anywhere else. I am treating it as what it appears to be, a file put at a public URL so that trip planners can read it, and behaving accordingly:
+
+- One download, kept on disk. After six hours the server asks the origin whether the file has changed (a conditional request, usually answered with a 304 and no body). In normal use that is a handful of tiny requests a day.
+- A 15 second timeout, three attempts at most, and a ten minute wait after a failed refresh before trying again.
+- A User-Agent that says what this is and where to find it: `make-the-ferry/0.1 (+https://github.com/ACHultman/make-the-ferry)`.
+- If the origin is unreachable and there is a copy on disk, you get the copy, marked `stale`, with the reason.
+- The feed is not redistributed here, apart from a trimmed copy of eight routes in `test/fixtures` so the tests can run offline.
+
+If you publish this feed and would rather I did something differently, open an issue and I will.
+
+**Check-in cutoffs** are not in any feed. BC Ferries publishes them per terminal, and they differ. I transcribed the ones below by hand from archived copies of the terminal pages, and `leave_by` reports the page and the date every time it uses one. For any other terminal it assumes 30 minutes with a booking and 10 without, says that it is assuming, and takes a `cutoff_minutes` override.
+
+| Terminal | As read |
+| --- | --- |
+| Tsawwassen | 2026-03-03 |
+| Swartz Bay (to Tsawwassen) | 2026-05-19 |
+| Horseshoe Bay | 2026-12-05 |
+| Departure Bay | 2025-12-11 |
+| Duke Point | 2025-11-30 |
+| Langdale | 2026-07-02 |
+
+**What I deliberately do not use** is bcferries.com itself. Its robots.txt disallows the schedule pages (`/routes-fares`, `/seasonal-schedules`) and asks crawlers for one request per ten seconds, between 04:00 and 08:45 UTC only. The site also sits behind a bot check that turns away anything that is not a browser. Both of those are a no, and I took them as one. The unofficial APIs that scrape the site for live conditions have the same problem at one remove, so this does not use them either.
+
+## What it cannot know
+
+- **How full a sailing is.** That lives on the operator's current conditions page and nowhere I can legitimately read. Making the cutoff without a booking gets you in the line-up, not on the boat.
+- **Delays and cancellations.** Weather, mechanical trouble, a crew shortage: none of it is in a schedule.
+- **Holiday schedules.** The feed currently carries no date-specific exceptions, so on 25 December this will describe an ordinary Friday. The server says so in every answer while that is true.
+- **Traffic.** `drive_minutes` is yours. So is being wrong about the tunnel.
+- **Connections.** Direct sailings only. It will tell you Tsawwassen does not sail to Horseshoe Bay; it will not route you through Nanaimo.
+- **Fares**, or cutoffs at terminals other than the six above.
+
+## Non-goals
+
+It will not book, rebook, hold a spot, log in, watch for cancellations, or fight a bot check for you.
+
+This grew out of a private script I wrote to check for open slots on a sailing I wanted. This is the part of that idea that works on public data.
+
+## Time
+
+All times are `America/Vancouver`, wherever the server runs. "Today" means today in Vancouver, which from 5 pm onward is not today in UTC.
+
+British Columbia stopped changing its clocks in 2026. The spring-forward on 8 March 2026 was the last, and the province has been on UTC-7 since. Two consequences:
+
+- The feed declares its timezone as `America/Los_Angeles`, which was the same thing until 1 November 2026 and is now an hour behind all winter. I read the feed's times as Vancouver wall-clock times, because that is what a 3:00 sailing means to the people standing at the terminal.
+- A Node build with a timezone database older than 2026a still thinks Vancouver falls back. The server checks for that at startup and applies the fixed offset itself, so the answers are right either way.
+
+GTFS times are measured from "noon minus twelve hours" and can run past 24:00, so a sailing stamped 25:10 on Friday's schedule leaves at 01:10 on Saturday. The tests cover that, the days the clocks used to change, the first November they did not, and a host machine set to Tokyo.
+
+## Development
+
+```sh
+npm install        # also builds dist/
+npm test           # offline; the network is blocked in tests
+npm run typecheck
+npm run e2e:live   # talks to the real feed over stdio; one download at most
+```
+
+Unit tests run against a recorded, trimmed copy of the feed and a small invented one for the cases the real feed does not contain this season (a three-stop route, calendar exceptions, a by-request stop). `test/no-network.ts` makes any stray network call fail. `scripts/trim-feed.mjs` regenerates the fixture from a full feed.
+
+Built on the official TypeScript SDK, `@modelcontextprotocol/server` 2.x, over stdio.
+
+## Licence
+
+MIT, for the code. The schedule data belongs to its publisher.
