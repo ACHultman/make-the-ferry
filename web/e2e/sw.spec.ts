@@ -14,7 +14,11 @@ test.describe("the service worker", () => {
     page.on("load", () => loads++);
     await open(page, site);
     await controlled(page);
-    expect(loads).toBe(1);
+    // Long enough for a second, spurious change of controller to have been acted on.
+    await page.waitForTimeout(500);
+    // If this fails, the second value says whether the page reloaded itself or something else loaded it again.
+    const reloadedForUpdate = await page.evaluate(() => sessionStorage.getItem("make-the-ferry:reloaded-for-update"));
+    expect({ loads, reloadedForUpdate }).toEqual({ loads: 1, reloadedForUpdate: null });
     await expect(page.locator("#notices")).not.toContainText("new version");
     const cached = await page.evaluate(async () => {
       const [name] = (await caches.keys()).filter((n) => n.startsWith("make-the-ferry-shell-"));
