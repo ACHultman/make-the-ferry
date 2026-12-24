@@ -20,17 +20,17 @@ export interface UpdateHandle {
 export function registerServiceWorker(hooks: UpdateHooks): UpdateHandle {
   if (!("serviceWorker" in navigator)) return { check: () => undefined };
   const container = navigator.serviceWorker;
-  let controlled = container.controller !== null;
+  let last = container.controller;
   let registration: ServiceWorkerRegistration | undefined;
   let reloading = false;
 
   container.addEventListener("controllerchange", () => {
-    // The first worker claiming a page that had none is not an update. Any
-    // change of controller after that is.
-    if (!controlled) {
-      controlled = true;
-      return;
-    }
+    // The first worker claiming a page that had none is not an update. A
+    // different worker replacing it is. The same worker announced twice, which
+    // Firefox has been seen to do, is neither.
+    const previous = last;
+    last = container.controller;
+    if (previous === null || previous === last) return;
     if (reloading) return;
     reloading = true;
     location.reload();

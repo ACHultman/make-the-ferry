@@ -288,6 +288,9 @@ function question(route: RoutePair): Parameters<typeof answer>[1] {
 
 const time = (instant: Date, text: string): HTMLTimeElement => h("time", { datetime: formatIso(instant) }, text);
 
+/** Zones that keep Vancouver's time. A device set to one of these and still off has old rules, not a different zone. */
+const BC_ZONES = new Set(["America/Vancouver", "Canada/Pacific"]);
+
 const SCHEDULES_URL = "https://www.bcferries.com/routes-fares/schedules";
 
 function warning(title: string, detail: string, link?: { href: string; text: string }): HTMLElement {
@@ -603,7 +606,10 @@ function renderNotices(now: Date): void {
         h(
           "p",
           {},
-          `Times here are Pacific time, as in Vancouver. Your device is set to ${zone || "another time zone"}, ${amount} ${deviceOffset > pacificOffset ? "ahead" : "behind"}.`,
+          // British Columbia stopped changing its clocks in 2026. A device that has not been updated since still falls back in November.
+          BC_ZONES.has(zone)
+            ? `Times here are Vancouver time. Your device is set to ${zone} but its clock is ${amount} ${deviceOffset > pacificOffset ? "ahead of" : "behind"} Vancouver, which usually means its time zone rules predate 2026. Update the device, or go by the times here.`
+            : `Times here are Pacific time, as in Vancouver. Your device is set to ${zone || "another time zone"}, ${amount} ${deviceOffset > pacificOffset ? "ahead" : "behind"}.`,
         ),
       ),
     );

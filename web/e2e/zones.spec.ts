@@ -34,9 +34,17 @@ for (const zone of elsewhere) {
   });
 }
 
-test("a device in Vancouver gets no note about time zones", async ({ page, site }) => {
+test("a device in Vancouver gets no note about time zones, unless its time zone rules predate 2026", async ({ page, site }) => {
   await open(page, site);
-  await expect(page.locator("#zone-notice")).toHaveCount(0);
+  // British Columbia has been on UTC-7 all year since March 2026. A browser built on older rules puts January at UTC-8.
+  const current = await page.evaluate(() => new Date().getTimezoneOffset() === 420);
+  if (current) {
+    await expect(page.locator("#zone-notice")).toHaveCount(0);
+  } else {
+    await expect(page.locator("#zone-notice")).toContainText("Your device is set to America/Vancouver but its clock is 1 hour behind Vancouver");
+  }
+  // Either way the times on the page are Vancouver's.
+  await expect(big(page).locator("time")).toHaveAttribute("datetime", "2027-01-14T13:15:00-07:00");
 });
 
 test.describe("on the days Vancouver's clocks changed, with the invented feed", () => {
