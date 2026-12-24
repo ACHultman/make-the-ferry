@@ -3,7 +3,9 @@
  * built binary has to say the same thing when asked.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { USER_AGENT } from "../src/source.js";
@@ -31,6 +33,32 @@ describe("the version", () => {
     expect(registry.name).toBe("io.github.ACHultman/make-the-ferry");
     expect(pkg.mcpName).toBe(registry.name);
     expect(registry.description.length).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("server.json", () => {
+  const validate = (path: string) =>
+    spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/validate-server-json.mjs", import.meta.url)), path], { encoding: "utf8" });
+
+  it("is valid against the MCP Registry schema it names", () => {
+    const result = validate(fileURLToPath(new URL("../server.json", import.meta.url)));
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(read("schemas/server.schema.json").$id).toBe(registry.$schema);
+  });
+
+  it("would fail the check if it were not: the validator refuses a file the registry would", () => {
+    const dir = mkdtempSync(join(tmpdir(), "make-the-ferry-test-"));
+    try {
+      const bad = join(dir, "server.json");
+      writeFileSync(bad, JSON.stringify({ ...registry, name: "no slash in this name", version: 1 }));
+      const result = validate(bad);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/\/name must match pattern/);
+      expect(result.stderr).toMatch(/\/version must be string/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -36,9 +36,11 @@ jobs:
       # `npm ci` runs `prepare`, which builds dist/.
       - run: npm ci
       - run: npm run typecheck
-      # Unit tests run with the network blocked; see test/no-network.ts.
+      # Unit tests run with the network blocked; see test/no-network.ts. The
+      # run compiles dist/ first and drives it over stdio in both protocol eras.
       - run: npm test
-      - run: npm run build
+      - name: server.json is valid against the MCP Registry schema
+        run: npm run validate:server-json
       - name: End to end over stdio, against the recorded feed
         run: npm run e2e
       - name: Packed tarball installs and starts
