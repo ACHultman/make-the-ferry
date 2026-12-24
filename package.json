@@ -1,6 +1,6 @@
 {
   "name": "make-the-ferry",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "mcpName": "io.github.ACHultman/make-the-ferry",
   "description": "MCP server for BC ferry schedules: next sailings, and when you have to leave the house to make one. Unofficial. Schedules only.",
   "license": "MIT",

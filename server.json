@@ -3,7 +3,7 @@
   "name": "io.github.ACHultman/make-the-ferry",
   "title": "Make the Ferry",
   "description": "BC ferry schedules: next sailings, and when to leave the house to make one. Unofficial.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "websiteUrl": "https://github.com/ACHultman/make-the-ferry#install",
   "repository": {
     "url": "https://github.com/ACHultman/make-the-ferry",
@@ -13,8 +13,8 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ACHultman/make-the-ferry/releases/download/v0.1.0/make-the-ferry-0.1.0.mcpb",
-      "version": "0.1.0",
+      "identifier": "https://github.com/ACHultman/make-the-ferry/releases/download/v0.1.1/make-the-ferry-0.1.1.mcpb",
+      "version": "0.1.1",
       "transport": {
         "type": "stdio"
       }

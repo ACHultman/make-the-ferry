@@ -22,11 +22,23 @@ describe("the version", () => {
     expect(registry.version).toBe(pkg.version);
     expect(read("package-lock.json").version).toBe(pkg.version);
     expect(USER_AGENT).toContain(`${SERVER_NAME}/${pkg.version} `);
+    // The README quotes the User-Agent, version included.
+    expect(readFileSync(new URL("../README.md", import.meta.url), "utf8")).toContain(`\`${USER_AGENT}\``);
   });
 
   it("has a changelog entry", () => {
     const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
     expect(changelog).toContain(`## [${pkg.version}]`);
+  });
+
+  it("is the tag every install command in the README and CONTRIBUTING pins", () => {
+    for (const file of ["README.md", "CONTRIBUTING.md"]) {
+      const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+      const specs = [...text.matchAll(/github:ACHultman\/make-the-ferry(#[\w.-]+)?/g)];
+      expect(specs.length, file).toBeGreaterThan(0);
+      // Not one left unpinned, and not a 40-character SHA: npm 10 cannot install those.
+      expect(new Set(specs.map((match) => match[1])), file).toEqual(new Set([`#v${pkg.version}`]));
+    }
   });
 
   it("uses one registry name everywhere", () => {
