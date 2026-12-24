@@ -250,7 +250,7 @@ export function createServer(deps: ServerDeps): McpServer {
       description:
         "List the ferry terminals in the published schedule and where each sails to directly. " +
         "Use it to find a terminal id, or to check whether two terminals are connected without a transfer.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         query: z
           .string()
           .trim()
@@ -308,7 +308,7 @@ export function createServer(deps: ServerDeps): McpServer {
         "Scheduled departures between two terminals. With no date, the next few from now. " +
         "With a date, that day's sailings. Scheduled times only: it does not know about delays, " +
         "cancellations, or whether a sailing is full.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         from: terminalInput("Departure"),
         to: terminalInput("Arrival").optional().describe("Arrival terminal. Omit for every departure from `from`."),
         date: dateInput.optional(),
@@ -416,7 +416,7 @@ export function createServer(deps: ServerDeps): McpServer {
         "Work backwards from a scheduled sailing to the time you have to leave: departure, minus the terminal's " +
         "check-in cutoff, minus your drive, minus a buffer. Answers \"should I leave now?\" and \"can I still make the 3:00?\". " +
         "Drive time is yours to supply; this tool knows nothing about traffic. Making the cutoff without a booking does not mean there is room.",
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         from: terminalInput("Departure"),
         to: terminalInput("Arrival"),
         drive_minutes: z.number().min(0).max(1440).describe("Minutes from where you are to the terminal, by your own estimate."),

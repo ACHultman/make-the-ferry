@@ -87,6 +87,28 @@ describe.each(ERAS)("the server over $era", (era) => {
     });
   });
 
+  describe("a parameter the schema does not know", () => {
+    it("is declared closed in every input schema", async () => {
+      const { tools } = await connect();
+      for (const tool of tools) expect(tool.inputSchema.additionalProperties, tool.name).toBe(false);
+    });
+
+    // 0.1.0 dropped the misspelling and answered the question that was left:
+    // `qeury` returned every terminal, as if no filter had been asked for.
+    const cases: [string, Record<string, unknown>, string][] = [
+      ["list_terminals", { qeury: "nanaimo" }, "qeury"],
+      ["next_sailings", { from: "tsawwassen", too: "swartz bay" }, "too"],
+      ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 40, has_boking: true }, "has_boking"],
+    ];
+    it.each(cases)("%s refuses it with an isError result that names it", async (tool, args, key) => {
+      const { call } = await connect();
+      const result = await call(tool, args);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(`Unrecognized key: "${key}"`);
+      expect(result.data).toBeUndefined();
+    });
+  });
+
   describe("list_terminals", () => {
     it("lists terminals with where they sail", async () => {
       const { call } = await connect();
