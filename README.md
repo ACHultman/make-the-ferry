@@ -1,10 +1,37 @@
 # make-the-ferry
 
+[![CI](https://github.com/ACHultman/make-the-ferry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ACHultman/make-the-ferry/actions/workflows/ci.yml)
+
 An MCP server that answers two questions about BC ferries: when is the next sailing, and when do I have to leave the house to be on it.
 
 It reads the published schedule. It cannot tell you whether the 3:00 is full. (It is. It is always full.)
 
 Not affiliated with, endorsed by, or connected to BC Ferries. This is an unofficial tool built on a public schedule file. For anything that matters, check [bcferries.com](https://www.bcferries.com/) before you get in the car.
+
+## Install
+
+Node 22 or later. CI runs 22, 24 and 26 on Linux, 24 on macOS and Windows. It is not on npm; `npx` clones this repository at the tag and builds it.
+
+Claude Code:
+
+```sh
+claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry#v0.1.0
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "make-the-ferry": {
+      "command": "npx",
+      "args": ["-y", "github:ACHultman/make-the-ferry#v0.1.0"]
+    }
+  }
+}
+```
+
+npm 12 does not install from git unless told to. Add `--allow-git=root` after `-y`. npm 10 and 11 need nothing, and ignore the flag if you leave it in. [More on installing](#more-on-installing) is further down.
 
 ## Tools
 
@@ -96,32 +123,15 @@ The same answers come back as `structuredContent` with ISO 8601 timestamps (`202
 }
 ```
 
-## Install
+## More on installing
 
-Needs Node 22 or newer. It is not on npm; `npx` builds it from this repository.
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry#v0.1.0`, or clone, `npm install`, and point your client at `node dist/index.js`. `--version` prints the version and exits. `--help` lists the settings.
 
-Claude Code:
+**Pinning.** `#v0.1.0` is a tag, and it is what I would use. Without it you get whatever `main` is on the day npm's cache is cold. To pin a commit instead, use a short SHA (`#45aca0a051f6`). A full 40-character SHA fails under `npx` on npm 10 with "GitFetcher requires an Arborist constructor to pack a tarball". npm 11 and 12 accept it. Releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
-```sh
-claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry
-```
+**npm versions.** CI installs from git with npm 10, 11 and 12 on every commit, from an empty directory with an empty cache. npm 12 refuses git dependencies by default (`EALLOWGIT`). `--allow-git=root` is enough: it allows the package you named and nothing its dependencies ask for. With that flag npm 12 runs this package's `prepare` script, which is the TypeScript build, the same as npm 10 and 11 do.
 
-Claude Desktop, in `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "make-the-ferry": {
-      "command": "npx",
-      "args": ["-y", "github:ACHultman/make-the-ferry"]
-    }
-  }
-}
-```
-
-Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry`, or clone, `npm install`, and point your client at `node dist/index.js`.
-
-npm 12 does not install from git unless told to. Add `--allow-git=all` after `-y` in the commands above.
+**The MCP Registry.** There is a `server.json` here, but the server is not in the registry yet. The registry has no package type for "builds from a GitHub repository", so the entry would only link back to this page.
 
 ### Settings
 
@@ -129,7 +139,7 @@ All optional, all environment variables.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `MAKE_THE_FERRY_CACHE_DIR` | `$XDG_CACHE_HOME/make-the-ferry` or `~/.cache/make-the-ferry` | Where the downloaded schedule is kept. |
+| `MAKE_THE_FERRY_CACHE_DIR` | `$XDG_CACHE_HOME/make-the-ferry` if that is set. Otherwise `%LOCALAPPDATA%\make-the-ferry` on Windows and `~/.cache/make-the-ferry` everywhere else. | Where the downloaded schedule is kept. |
 | `MAKE_THE_FERRY_FEED_PATH` | unset | Read a GTFS zip from disk and never touch the network. |
 | `MAKE_THE_FERRY_FEED_URL` | the feed below | Use a different GTFS feed URL. |
 
@@ -141,8 +151,8 @@ All optional, all environment variables.
 The feed does not state a licence. Its `feed_license` field is empty and I have not found terms for it anywhere else. I am treating it as what it appears to be, a file put at a public URL so that trip planners can read it, and behaving accordingly:
 
 - One download, kept on disk. After six hours the server asks the origin whether the file has changed (a conditional request, usually answered with a 304 and no body). In normal use that is a handful of tiny requests a day.
-- A 15 second timeout, three attempts at most, and a ten minute wait after a failed refresh before trying again.
-- A User-Agent that says what this is and where to find it: `make-the-ferry/0.1 (+https://github.com/ACHultman/make-the-ferry)`.
+- A 15 second timeout, three attempts at most, and a ten minute wait after a failed refresh before trying again. A download is abandoned at 25 MB.
+- A User-Agent that says what this is and where to find it: `make-the-ferry/0.1.0 (+https://github.com/ACHultman/make-the-ferry)`.
 - If the origin is unreachable and there is a copy on disk, you get the copy, marked `stale`, with the reason.
 - The feed is not redistributed here, apart from a trimmed copy of eight routes in `test/fixtures` so the tests can run offline.
 
@@ -191,12 +201,20 @@ GTFS times are measured from "noon minus twelve hours" and can run past 24:00, s
 
 ```sh
 npm install        # also builds dist/
-npm test           # offline; the network is blocked in tests
-npm run typecheck
-npm run e2e:live   # talks to the real feed over stdio; one download at most
+npm run check      # typecheck, tests (offline; the network is blocked), build
+npm run e2e        # the built server over stdio against the recorded feed
+npm run smoke      # pack it, install the tarball somewhere clean, start it
+npm run pedant     # audit the built server with mcp-pedant
+npm run e2e:live   # the same end-to-end against the real feed; one download at most
 ```
 
 Unit tests run against a recorded, trimmed copy of the feed and a small invented one for the cases the real feed does not contain this season (a three-stop route, calendar exceptions, a by-request stop). `test/no-network.ts` makes any stray network call fail. `scripts/trim-feed.mjs` regenerates the fixture from a full feed.
+
+`npm run e2e` calls every tool with valid arguments and checks each answer against the output schema the server declared, nested fields included. CI also audits the built server with [mcp-pedant](https://github.com/ACHultman/mcp-pedant), pinned to v0.1.0, and fails on anything it finds.
+
+Windows is covered by CI: the unit tests, the stdio end-to-end and the packed-tarball install all run there. I do not use it day to day, so that is all I can claim.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says what kinds of changes are welcome. Security reports go through [SECURITY.md](SECURITY.md).
 
 Built on the official TypeScript SDK, `@modelcontextprotocol/server` 2.x, over stdio.
 
