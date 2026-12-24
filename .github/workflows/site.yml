@@ -1,0 +1,251 @@
+name: Site
+
+# Builds the web app and its schedule data, and deploys both to GitHub Pages.
+#
+# It runs three ways:
+#   - four times a day on a timer, to pick up a changed feed and to keep the
+#     "data built" time on the page honest;
+#   - from CI, after every push to main that passed all of CI;
+#   - by hand.
+#
+# What happens when the feed cannot be had, or fails a check:
+#   1. The site keeps the schedule it is already serving, copied byte for byte
+#      with its original build time, so the page's own staleness warning counts
+#      from the last good build.
+#   2. One issue, labelled data-pipeline, is opened, or updated if it is
+#      already open. It is closed by the next run that succeeds.
+# If the live schedule cannot be copied either, nothing is deployed and the
+# site stays exactly as it was.
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    # 03:23, 09:23, 15:23 and 21:23 UTC. Off the hour, when GitHub's scheduler is busiest.
+    - cron: "23 3,9,15,21 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://achultman.github.io/make-the-ferry/
+
+# bash with pipefail. Without it, "tool | tee" reports tee's success and a
+# failed step looks like a passing one.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build the app and the schedule data
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      data: ${{ steps.result.outputs.data }}
+      reason: ${{ steps.result.outputs.reason }}
+      build: ${{ steps.result.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: web
+      - name: Fetch the index the site is serving now, for comparison
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous"
+          curl -fsS --max-time 20 "${SITE_URL}data/index.json" -o "$RUNNER_TEMP/previous/index.json" \
+            || echo "No live index to compare with. That is expected on the first deploy."
+      # One GET of the feed, through the server's own downloader: its
+      # User-Agent, a 15 second timeout, three attempts. Then the server's
+      # parser, then a check that the files written give the same sailings as
+      # the feed for every terminal pair on every day it covers.
+      - name: Build the schedule data from the feed
+        id: fresh
+        continue-on-error: true
+        working-directory: web
+        run: |
+          set -o pipefail
+          node tools/run.mjs tools/build-data.ts --fetch --out site/data \
+            --previous "$RUNNER_TEMP/previous/index.json" --summary "$GITHUB_STEP_SUMMARY" \
+            2> >(tee "$RUNNER_TEMP/data-error.txt" >&2)
+      - name: Keep the schedule the site already has
+        id: kept
+        if: steps.fresh.outcome == 'failure'
+        working-directory: web
+        run: |
+          node tools/run.mjs tools/keep-data.ts --from "$SITE_URL" --out site/data | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Say which schedule this is
+        id: result
+        if: always()
+        run: |
+          if [ "${{ steps.fresh.outcome }}" = "success" ]; then data=fresh
+          elif [ "${{ steps.kept.outcome }}" = "success" ]; then data=kept
+          else data=none; fi
+          # One line, plain characters only: this ends up in an issue body.
+          reason="$(head -c 600 "$RUNNER_TEMP/data-error.txt" 2>/dev/null | tr '\n' ' ' | tr -cd '[:alnum:][:space:].,:;()/_"-' || true)"
+          # The time the data was built. It is different on every fresh build, so the check job can wait for it.
+          build="$(node -p "JSON.parse(require('fs').readFileSync('web/site/data/index.json','utf8')).builtAt" 2>/dev/null || true)"
+          {
+            echo "data=$data"
+            echo "reason=$reason"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+          echo "Schedule data: $data${build:+, built $build}" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$data" != "none"
+          # Whatever the steps above reported, nothing goes out without a schedule in it.
+          test -s web/site/data/index.json
+      # After the data, so the size report counts what is going out. It leaves site/data alone.
+      - name: Build the app shell
+        working-directory: web
+        run: |
+          {
+            echo '```'
+            npm run --silent build
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          test -s site/index.html && test -s site/sw.js && test -s site/data/index.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  verify:
+    name: Check the deployed site
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: web
+      - name: Wait for the data that was just deployed to be what is served
+        env:
+          WANT: ${{ needs.build.outputs.build }}
+        run: |
+          if [ -z "$WANT" ]; then echo "The build job did not say what it built."; exit 1; fi
+          for attempt in $(seq 1 30); do
+            got="$(curl -fsS --max-time 15 "${SITE_URL}data/index.json?verify=$GITHUB_RUN_ID-$attempt" | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).builtAt" 2>/dev/null || true)"
+            echo "attempt $attempt: serving ${got:-nothing}, want $WANT"
+            if [ "$got" = "$WANT" ]; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      # A real browser against the real site: the times on the page against the
+      # schedule files, the service worker, an offline reload, axe.
+      - name: Chromium against the deployed site
+        run: npx playwright test -c playwright.live.config.ts --project=chromium-phone --project=chromium-tokyo
+        working-directory: web
+
+  report:
+    name: Open or close the data-pipeline issue
+    needs: [build, deploy, verify]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DATA: ${{ needs.build.outputs.data }}
+      REASON: ${{ needs.build.outputs.reason }}
+      BUILD_RESULT: ${{ needs.build.result }}
+      DEPLOY_RESULT: ${{ needs.deploy.result }}
+      VERIFY_RESULT: ${{ needs.verify.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: The site's schedule data is not being refreshed
+    steps:
+      - name: Work out whether this run left the site with fresh data
+        id: state
+        run: |
+          if [ "$DATA" = "fresh" ] && [ "$DEPLOY_RESULT" = "success" ] && [ "$VERIFY_RESULT" = "success" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$BUILD_RESULT" = "cancelled" ] || [ "$DEPLOY_RESULT" = "cancelled" ] || [ "$VERIFY_RESULT" = "cancelled" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open the issue, or update the one that is open
+        if: steps.state.outputs.ok == 'false' && steps.state.outputs.skip != 'true'
+        run: |
+          gh label create data-pipeline --color B60205 --description "The scheduled data build for the site" 2>/dev/null || true
+          number="$(gh issue list --state open --label data-pipeline --json number --jq '.[0].number // empty')"
+          count=1
+          first="$(date -u +%Y-%m-%dT%H:%MZ)"
+          if [ -n "$number" ]; then
+            old="$(gh issue view "$number" --json body --jq .body)"
+            previous="$(printf '%s' "$old" | sed -n 's/.*<!-- failures: \([0-9][0-9]*\) -->.*/\1/p' | head -n 1)"
+            since="$(printf '%s' "$old" | sed -n 's/.*<!-- since: \([0-9TZ:-]*\) -->.*/\1/p' | head -n 1)"
+            count=$(( ${previous:-0} + 1 ))
+            first="${since:-$first}"
+          fi
+          case "$DATA" in
+            kept) what="The feed could not be built into schedule data, so the site is still serving the last good schedule. The page will start warning people once that copy is more than 48 hours old." ;;
+            fresh) what="The schedule data was built, but the deploy or the check of the deployed site failed (deploy: $DEPLOY_RESULT, check: $VERIFY_RESULT). The site may still be serving the previous build." ;;
+            *) what="The feed could not be built into schedule data and the live schedule could not be copied either, so nothing was deployed. The site is as it was." ;;
+          esac
+          {
+            echo "$what"
+            echo
+            echo "- Failing since: $first"
+            echo "- Runs that have failed in a row: $count"
+            echo "- Latest run: $RUN_URL"
+            if [ -n "$REASON" ]; then
+              echo "- What the data build said: \`$REASON\`"
+            fi
+            echo
+            echo "This issue is kept by \`.github/workflows/site.yml\`. It is updated on every failing run and closed by the first run that succeeds."
+            echo
+            echo "<!-- failures: $count --> <!-- since: $first -->"
+          } > body.md
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --label data-pipeline --body-file body.md
+          fi
+      - name: Close the issue, if one is open
+        if: steps.state.outputs.ok == 'true'
+        run: |
+          for number in $(gh issue list --state open --label data-pipeline --json number --jq '.[].number'); do
+            gh issue close "$number" --comment "Recovered. $RUN_URL built fresh schedule data, deployed it, and the check of the deployed site passed."
+          done
+      - name: Fail the run if the data is not fresh, so it shows red
+        if: steps.state.outputs.ok == 'false' && steps.state.outputs.skip != 'true'
+        run: |
+          echo "Schedule data: ${DATA:-none}. Build: $BUILD_RESULT, deploy: $DEPLOY_RESULT, check: $VERIFY_RESULT."
+          exit 1

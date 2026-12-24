@@ -76,6 +76,52 @@ jobs:
       - name: The audit downloaded nothing
         run: test ! -e "$MAKE_THE_FERRY_CACHE_DIR"
 
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      # The web app imports ../src and its dependencies, so the root install comes first.
+      - run: npm ci
+      - run: npm ci
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      # Unit and property tests, offline: the site's files against the feed, the
+      # app against the MCP server, clock changes, the data build as a command.
+      - run: npm test
+        working-directory: web
+      - name: The same tests with the machine in Tokyo, St. John's, Auckland and UTC
+        run: npm run test:zones
+        working-directory: web
+      - run: npx playwright install --with-deps chromium firefox webkit
+        working-directory: web
+      - name: Build the site with the recorded feed
+        run: npm run build && npm run data:fixture
+        working-directory: web
+      - name: Chromium, Firefox and WebKit at phone and desktop sizes, with axe
+        run: npm run e2e
+        working-directory: web
+      - name: Keep the screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-e2e
+          path: |
+            web/.e2e/shots
+            web/playwright-report
+            web/site.sizes.json
+          retention-days: 14
+          if-no-files-found: ignore
+
   install:
     name: Install from git, npm ${{ matrix.npm }}
     runs-on: ubuntu-latest
@@ -106,3 +152,17 @@ jobs:
           got="$(npm_config_cache="$(mktemp -d)" npx -y $flags "$spec" --version)"
           echo "reported: $got"
           test "$got" = "$want"
+
+  # Every push to main that passes everything above goes to GitHub Pages, with
+  # schedule data built from the feed at that moment. The same workflow runs on
+  # a timer to keep the data current; see site.yml.
+  site:
+    name: Site
+    needs: [check, pedant, web, install]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      issues: write
+    uses: ./.github/workflows/site.yml

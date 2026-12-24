@@ -13,3 +13,12 @@ updates:
     groups:
       dev:
         dependency-type: development
+  # The web app has its own lockfile so that its build tools stay out of the
+  # package people install with npx.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: monthly
+    groups:
+      web:
+        patterns: ["*"]

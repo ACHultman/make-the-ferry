@@ -8,8 +8,17 @@ import {
   covers,
   destinationsFrom,
   findSailings,
+  hasDateExceptions,
   matchTerminal,
 } from "./gtfs.js";
+import {
+  CAVEAT_NO_BOOKING,
+  CAVEAT_NO_EXCEPTIONS,
+  CAVEAT_SCHEDULE_ONLY,
+  leaveByInstant,
+  minutesBetween,
+  planLeave,
+} from "./plan.js";
 import { type FeedSnapshot, FeedUnavailableError } from "./source.js";
 import {
   type LocalDate,
@@ -120,10 +129,6 @@ const byName = (a: { name: string }, b: { name: string }): number => a.name.loca
 
 function iso(compact: string): string {
   return /^\d{8}$/.test(compact) ? `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6)}` : compact;
-}
-
-function minutesBetween(from: Date, to: Date): number {
-  return Math.floor((to.getTime() - from.getTime()) / 60_000);
 }
 
 function describeSource(snapshot: FeedSnapshot, now: Date): z.infer<typeof sourceSchema> {
@@ -245,10 +250,9 @@ export function createServer(deps: ServerDeps): McpServer {
   }
 
   const baseCaveats = (feed: Feed): string[] => {
-    const caveats = ["Scheduled times only. No delays, cancellations, or how full a sailing is."];
-    const hasExceptions = [...feed.services.values()].some((s) => s.added.size > 0 || s.removed.size > 0);
-    if (!hasExceptions) {
-      caveats.push("This feed version carries no date-specific exceptions, so holiday changes will not show.");
+    const caveats = [CAVEAT_SCHEDULE_ONLY];
+    if (!hasDateExceptions(feed)) {
+      caveats.push(CAVEAT_NO_EXCEPTIONS);
     }
     return caveats;
   };
@@ -498,8 +502,8 @@ export function createServer(deps: ServerDeps): McpServer {
         });
         if (rule.notOffered) throw new Refusal(`${rule.notOffered} Ask again with has_booking: true.`);
 
-        const lead = (rule.closesMinutes + input.drive_minutes + buffer) * 60_000;
-        const leaveBy = (s: Sailing): Date => new Date(s.departure.getTime() - lead);
+        const inputs = { rule, driveMinutes: input.drive_minutes, bufferMinutes: buffer };
+        const leaveBy = (s: Sailing): Date => leaveByInstant(s.departure, inputs);
 
         let sailings: Sailing[];
         if (input.sailing_time !== undefined) {
@@ -535,16 +539,7 @@ export function createServer(deps: ServerDeps): McpServer {
           return formatDate(local) === today ? formatClock(instant) : `${formatDay(local)} ${formatClock(instant)}`;
         };
 
-        const plans = sailings.map((sailing) => {
-          const by = leaveBy(sailing);
-          const leaveIn = minutesBetween(at, by);
-          const earliest =
-            rule.opensMinutes === undefined
-              ? undefined
-              : new Date(sailing.departure.getTime() - (rule.opensMinutes + input.drive_minutes) * 60_000);
-          const verdict = leaveIn < 0 ? ("too_late" as const) : leaveIn <= 5 ? ("leave_now" as const) : ("on_time" as const);
-          return { sailing, by, leaveIn, earliest, verdict };
-        });
+        const plans = sailings.map((sailing) => planLeave(sailing, inputs, at));
         const recommended = plans.findIndex((p) => p.verdict !== "too_late");
 
         const text = [
@@ -569,7 +564,7 @@ export function createServer(deps: ServerDeps): McpServer {
 
         const caveats = baseCaveats(feed);
         if (!hasBooking && mode === "vehicle") {
-          caveats.unshift("Making the cutoff without a booking gets you into the line-up. It does not get you onto the boat.");
+          caveats.unshift(CAVEAT_NO_BOOKING);
         }
 
         return {
@@ -590,7 +585,7 @@ export function createServer(deps: ServerDeps): McpServer {
             },
             options: plans.map((p) => ({
               ...describeSailing(p.sailing),
-              check_in_closes_at: formatIso(new Date(p.sailing.departure.getTime() - rule.closesMinutes * 60_000)),
+              check_in_closes_at: formatIso(p.checkInCloses),
               leave_by: formatIso(p.by),
               leave_by_local: formatClock(p.by),
               leave_no_earlier_than: p.earliest ? formatIso(p.earliest) : null,

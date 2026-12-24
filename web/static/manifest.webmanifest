@@ -1,0 +1,20 @@
+{
+  "name": "Make the Ferry (unofficial)",
+  "short_name": "Make the Ferry",
+  "description": "When to leave to make a BC ferry, worked back from the published schedule. Unofficial. Schedules only.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "en-CA",
+  "background_color": "#f6f3ec",
+  "theme_color": "#16130f",
+  "categories": ["travel", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
