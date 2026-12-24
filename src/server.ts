@@ -25,9 +25,9 @@ import {
   parseDate,
   wallTimeToInstant,
 } from "./time.js";
+import { SERVER_NAME, SERVER_VERSION } from "./version.js";
 
-export const SERVER_NAME = "make-the-ferry";
-export const SERVER_VERSION = "0.1.0";
+export { SERVER_NAME, SERVER_VERSION };
 
 export interface ServerDeps {
   /** The schedule, with a record of where it came from and when. */
@@ -108,8 +108,12 @@ const terminalInput = (role: string) =>
 const dateInput = z
   .string()
   .trim()
+  .max(40)
   .describe("Calendar date in Vancouver, YYYY-MM-DD. Defaults to today in Vancouver.");
-const clockInput = (what: string) => z.string().trim().describe(`${what}, HH:MM on a 24-hour clock, Vancouver time.`);
+const clockInput = (what: string) => z.string().trim().max(20).describe(`${what}, HH:MM on a 24-hour clock, Vancouver time.`);
+
+/** Fixed locale, so the order does not depend on the machine the server runs on. */
+const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, "en");
 
 function iso(compact: string): string {
   return /^\d{8}$/.test(compact) ? `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6)}` : compact;
@@ -274,7 +278,7 @@ export function createServer(deps: ServerDeps): McpServer {
         const needle = (query ?? "").toLowerCase();
         const terminals = [...feed.terminals.values()]
           .filter((t) => [t.name, t.id, ...t.aliases].some((n) => n.toLowerCase().includes(needle)))
-          .sort((a, b) => a.name.localeCompare(b.name))
+          .sort(byName)
           .map((t) => ({
             id: t.id,
             name: t.name,
@@ -282,7 +286,7 @@ export function createServer(deps: ServerDeps): McpServer {
             longitude: t.lon ?? null,
             sails_to: [...destinationsFrom(feed, t).values()]
               .map((d) => ({ id: d.terminal.id, name: d.terminal.name, routes: [...d.routes].sort() }))
-              .sort((a, b) => a.name.localeCompare(b.name)),
+              .sort(byName),
           }))
           // A terminal nothing departs from in this feed version is not much use to list.
           .filter((t) => t.sails_to.length > 0);
@@ -428,6 +432,7 @@ export function createServer(deps: ServerDeps): McpServer {
           .describe("Slack for the line at the booth, parking, and being wrong about the drive. Defaults to 10."),
         cutoff_minutes: z
           .number()
+          .int()
           .min(0)
           .max(240)
           .optional()

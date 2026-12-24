@@ -230,6 +230,18 @@ describe("next_sailings", () => {
     });
   });
 
+  it("declares a length for every string it takes, and does not echo an oversized one back", async () => {
+    const { call, tools } = await connect();
+    for (const tool of tools) {
+      for (const [name, property] of Object.entries((tool.inputSchema as any).properties as Record<string, any>)) {
+        if (property.type === "string" && !property.enum) expect(property.maxLength, `${tool.name}.${name}`).toBeGreaterThan(0);
+      }
+    }
+    const result = await call("next_sailings", { from: "tsawwassen", date: "9".repeat(5000) });
+    expect(result.isError).toBe(true);
+    expect(result.text.length).toBeLessThan(1000);
+  });
+
   it("says how old the data is when it could not be refreshed", async () => {
     const feed = recordedFeed();
     const { call } = await connect({ snapshot: (t) => snapshotOf(feed, t, "Could not refresh the schedule feed: fetch failed") });
@@ -371,6 +383,25 @@ describe("leave_by", () => {
     );
     const walking = await call("leave_by", { from: "horseshoe bay", to: "departure bay", drive_minutes: 30, travel_mode: "foot" });
     expect(walking.isError).toBe(false);
+  });
+
+  it("rejects a fractional cutoff at the schema instead of failing its own output schema", async () => {
+    // cutoff.closes_minutes_before is declared an integer. 7.5 used to get through the input
+    // schema and come back as "Output validation error".
+    const { call, tools } = await connect();
+    const result = await call("leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 10, cutoff_minutes: 7.5 });
+    expect(result.isError).toBe(true);
+    expect(result.text).toMatch(/cutoff_minutes/);
+    expect(result.text).not.toMatch(/Output validation/);
+    const schema = tools.find((t) => t.name === "leave_by")!.inputSchema as any;
+    expect(schema.properties.cutoff_minutes.type).toBe("integer");
+  });
+
+  it("accepts a fractional drive time, which has no integer to violate", async () => {
+    const { call } = await connect();
+    const result = await call("leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 12.5 });
+    expect(result.isError).toBe(false);
+    expect(result.data.drive_minutes).toBe(12.5);
   });
 
   it("rejects nonsense drive times at the schema", async () => {

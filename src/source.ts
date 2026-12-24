@@ -9,10 +9,12 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type Feed, parseFeed } from "./gtfs.js";
+import { pathToFileURL } from "node:url";
+import { type Feed, FeedFormatError, parseFeed } from "./gtfs.js";
+import { SERVER_VERSION } from "./version.js";
 
 export const DEFAULT_FEED_URL = "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip";
-export const USER_AGENT = "make-the-ferry/0.1 (+https://github.com/ACHultman/make-the-ferry)";
+export const USER_AGENT = `make-the-ferry/${SERVER_VERSION} (+https://github.com/ACHultman/make-the-ferry)`;
 
 const HOUR = 3_600_000;
 const MAX_FEED_BYTES = 25 * 1024 * 1024;
@@ -70,8 +72,14 @@ interface Held {
   meta: CacheMeta;
 }
 
-export function defaultCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "make-the-ferry");
+/**
+ * $XDG_CACHE_HOME wherever it is set. Otherwise %LOCALAPPDATA% on Windows,
+ * which is where Windows expects a cache, and ~/.cache everywhere else.
+ */
+export function defaultCacheDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  const base =
+    env["XDG_CACHE_HOME"] || (platform === "win32" && env["LOCALAPPDATA"]) || join(homedir(), ".cache");
+  return join(base, "make-the-ferry");
 }
 
 export function optionsFromEnv(env: NodeJS.ProcessEnv = process.env): FeedSourceOptions {
@@ -127,7 +135,9 @@ export class FeedSource {
     this.#held ??= await this.#readDisk();
     const now = this.#now().getTime();
     const held = this.#held;
-    if (held && now - Date.parse(held.meta.checkedAt) < this.#ttlMs) return this.#snapshot(held);
+    // A check stamped in the future means the clock moved. Do not trust it until then; ask again.
+    const sinceCheck = held ? now - Date.parse(held.meta.checkedAt) : Number.NaN;
+    if (held && sinceCheck >= 0 && sinceCheck < this.#ttlMs) return this.#snapshot(held);
     if (this.#failure && now - this.#failure.at < this.#retryAfterMs) {
       if (held) return this.#snapshot(held, this.#failure.reason);
       throw new FeedUnavailableError(this.#failure.reason);
@@ -167,8 +177,17 @@ export class FeedSource {
       } catch (cause) {
         throw new FeedUnavailableError(`Could not read the local schedule feed at ${path}.`, { cause });
       }
+      let feed: Feed;
+      try {
+        feed = parseFeed(bytes);
+      } catch (cause) {
+        // Say which file, and fail as "no schedule" rather than as a crash.
+        const why = cause instanceof FeedFormatError ? ` ${cause.message}` : "";
+        throw new FeedUnavailableError(`The local schedule feed at ${path} could not be used.${why}`, { cause });
+      }
       const at = this.#now().toISOString();
-      this.#held = { feed: parseFeed(bytes), meta: { url: `file://${path}`, downloadedAt: at, checkedAt: at } };
+      // pathToFileURL, not string glue: C:\feeds\a.zip and paths with spaces have to survive.
+      this.#held = { feed, meta: { url: pathToFileURL(path).href, downloadedAt: at, checkedAt: at } };
     }
     return this.#snapshot(this.#held);
   }
@@ -219,13 +238,7 @@ export class FeedSource {
 
     const declared = Number(response.headers.get("content-length") ?? 0);
     if (declared > MAX_FEED_BYTES) throw new Error("the feed is implausibly large");
-    let bytes: Uint8Array;
-    try {
-      bytes = new Uint8Array(await response.arrayBuffer());
-    } catch (error) {
-      throw new RetryableError(describe(error), { cause: error });
-    }
-    if (bytes.byteLength > MAX_FEED_BYTES) throw new Error("the feed is implausibly large");
+    const bytes = await readBounded(response, MAX_FEED_BYTES);
 
     // Parse before keeping. A truncated download must not replace a good copy.
     const feed = parseFeed(bytes);
@@ -273,6 +286,42 @@ export class FeedSource {
       // As above.
     }
   }
+}
+
+class TooLargeError extends Error {}
+
+/**
+ * Read a response body, giving up as soon as it passes `limit`. Content-Length
+ * is optional and can be wrong, so the cap has to hold while reading, not after
+ * the whole body is already in memory.
+ */
+async function readBounded(response: Response, limit: number): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    const reader = response.body?.getReader();
+    for (;;) {
+      const next = await reader?.read();
+      if (!next || next.done) break;
+      size += next.value.byteLength;
+      if (size > limit) {
+        await reader?.cancel().catch(() => undefined);
+        throw new TooLargeError("the feed is implausibly large");
+      }
+      chunks.push(next.value);
+    }
+  } catch (error) {
+    if (error instanceof TooLargeError) throw error;
+    // A connection that drops or times out mid-body is worth another try.
+    throw new RetryableError(describe(error), { cause: error });
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 function validDate(text: string): Date | undefined {

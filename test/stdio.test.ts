@@ -4,7 +4,7 @@
  * child gets an unroutable proxy for good measure.
  */
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -45,7 +45,7 @@ describe.skipIf(!existsSync(BIN))("the built server over stdio", () => {
     expect(result.isError).not.toBe(true);
     const data = result.structuredContent as { sailings: { departs_at: string }[]; source: { url: string } };
     expect(data.sailings.map((s) => s.departs_at)).toEqual(["2027-01-07T15:00:00-07:00", "2027-01-07T17:00:00-07:00"]);
-    expect(data.source.url).toBe(`file://${FIXTURE_PATH}`);
+    expect(data.source.url).toBe(pathToFileURL(FIXTURE_PATH).href);
   });
 
   it("returns an isError result, not a protocol error, for a bad terminal", async () => {
