@@ -4,9 +4,10 @@
  * test/build.ts has compiled dist/ before any of this runs, so nothing here
  * skips itself when dist/ is missing.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -57,6 +58,29 @@ describe.each(ERAS)("the built server over stdio, $era", ({ mode, negotiated }) 
   it("returns an isError result, not a protocol error, for a bad terminal", async () => {
     const result = await client.callTool({ name: "leave_by", arguments: { from: "narnia", to: "swartz bay", drive_minutes: 10 } });
     expect(result.isError).toBe(true);
+  });
+});
+
+describe("configuration that cannot be used", () => {
+  const start = (extra: Record<string, string>) => spawnSync(process.execPath, [BIN], { encoding: "utf8", env: env(extra), input: "" });
+
+  it.each([
+    ["MAKE_THE_FERRY_CACHE_DIR", "relcache", /MAKE_THE_FERRY_CACHE_DIR is "relcache"\. It has to be an absolute path, or start with ~\/\./],
+    ["MAKE_THE_FERRY_FEED_PATH", "feed.zip", /MAKE_THE_FERRY_FEED_PATH is "feed.zip"\. It has to be an absolute path, or start with ~\/\./],
+    ["MAKE_THE_FERRY_FEED_URL", "feed.zip", /MAKE_THE_FERRY_FEED_URL is "feed.zip"\. It has to be an http:\/\/ or https:\/\/ URL/],
+  ])("%s=%s stops the server at startup, in words, with nothing on stdout", (name, value, message) => {
+    const result = start({ [name]: value });
+    expect(result.stderr).toMatch(message);
+    expect(result).toMatchObject({ status: 1, stdout: "" });
+    expect(result.stderr).not.toMatch(/\n\s+at /);
+  });
+
+  it("starts with a relative XDG_CACHE_HOME, and says on stderr that the cache is somewhere absolute", () => {
+    const result = start({ XDG_CACHE_HOME: "relcache", MAKE_THE_FERRY_FEED_PATH: "" });
+    expect(result.status).toBe(0);
+    const where = /cache in (.+)$/m.exec(result.stderr)?.[1] ?? "";
+    expect(isAbsolute(where), result.stderr).toBe(true);
+    expect(where).not.toContain("relcache");
   });
 });
 

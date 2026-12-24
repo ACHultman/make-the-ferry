@@ -146,9 +146,11 @@ All optional, all environment variables.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `MAKE_THE_FERRY_CACHE_DIR` | `$XDG_CACHE_HOME/make-the-ferry` if that is set. Otherwise `%LOCALAPPDATA%\make-the-ferry` on Windows and `~/.cache/make-the-ferry` everywhere else. | Where the downloaded schedule is kept. |
+| `MAKE_THE_FERRY_CACHE_DIR` | `$XDG_CACHE_HOME/make-the-ferry` if that is set to an absolute path. Otherwise `%LOCALAPPDATA%\make-the-ferry` on Windows and `~/.cache/make-the-ferry` everywhere else. | Where the downloaded schedule is kept. |
 | `MAKE_THE_FERRY_FEED_PATH` | unset | Read a GTFS zip from disk and never touch the network. |
-| `MAKE_THE_FERRY_FEED_URL` | the feed below | Use a different GTFS feed URL. |
+| `MAKE_THE_FERRY_FEED_URL` | the feed below | Use a different GTFS feed URL. It has to be `http://` or `https://`. |
+
+**Paths have to be absolute.** `MAKE_THE_FERRY_CACHE_DIR` and `MAKE_THE_FERRY_FEED_PATH` take an absolute path, or one starting with `~/`, which is expanded to your home directory (client config files do not go through a shell, so nothing else would expand it). A relative path such as `cache` or `./feed.zip` is refused: the server prints which variable is wrong to stderr and exits with code 1. A server's working directory is whatever the client happened to start it in, so a relative path would name a different place under each client. A relative `XDG_CACHE_HOME` is ignored and the default is used, which is what the XDG Base Directory specification says to do with one. The server prints where it is reading the schedule from, and the cache directory it chose, to stderr at startup.
 
 ## Where the data comes from
 

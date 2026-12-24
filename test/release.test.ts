@@ -45,6 +45,7 @@ describe("the built binary", () => {
   it("prints help that names the environment variables", () => {
     const help = run("--help");
     for (const name of ["MAKE_THE_FERRY_CACHE_DIR", "MAKE_THE_FERRY_FEED_PATH", "MAKE_THE_FERRY_FEED_URL"]) expect(help).toContain(name);
+    expect(help).toMatch(/have to be absolute, or start with ~\//);
   });
 
   it("refuses an argument it does not know instead of sitting on stdin", () => {

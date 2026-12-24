@@ -8,7 +8,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Feed, FeedFormatError, parseFeed } from "./gtfs.js";
 import { SERVER_NAME, SERVER_VERSION } from "./version.js";
@@ -72,21 +72,81 @@ interface Held {
   meta: CacheMeta;
 }
 
-/**
- * $XDG_CACHE_HOME wherever it is set. Otherwise %LOCALAPPDATA% on Windows,
- * which is where Windows expects a cache, and ~/.cache everywhere else.
- */
-export function defaultCacheDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
-  const base =
-    env["XDG_CACHE_HOME"] || (platform === "win32" && env["LOCALAPPDATA"]) || join(homedir(), ".cache");
-  return join(base, "make-the-ferry");
+/** Configuration the server cannot start with. The message is for the person who wrote the client config. */
+export class ConfigError extends Error {
+  override readonly name = "ConfigError";
 }
 
-export function optionsFromEnv(env: NodeJS.ProcessEnv = process.env): FeedSourceOptions {
+const pathsFor = (platform: NodeJS.Platform) => (platform === "win32" ? win32 : posix);
+
+/**
+ * A path from one of this server's own environment variables. One rule:
+ * absolute, or "~" / "~/..." which is expanded against the home directory,
+ * because MCP client configs pass values through without a shell. Anything
+ * else is refused. A server's working directory is whatever the client
+ * happened to start it in, so a relative path names nowhere in particular.
+ */
+export function pathFromEnv(name: string, value: string, platform: NodeJS.Platform, home: string): string {
+  const paths = pathsFor(platform);
+  if (value === "~") return home;
+  if (value.startsWith("~/") || (platform === "win32" && value.startsWith("~\\"))) return paths.join(home, value.slice(2));
+  if (!paths.isAbsolute(value)) {
+    throw new ConfigError(`${name} is "${value}". It has to be an absolute path, or start with ~/.`);
+  }
+  return value;
+}
+
+function urlFromEnv(name: string, value: string): string {
+  let protocol: string | undefined;
+  try {
+    protocol = new URL(value).protocol;
+  } catch {
+    // Not a URL at all. Same message.
+  }
+  if (protocol !== "https:" && protocol !== "http:") {
+    throw new ConfigError(
+      `${name} is "${value}". It has to be an http:// or https:// URL. To read a feed from a file, set MAKE_THE_FERRY_FEED_PATH.`,
+    );
+  }
+  return value;
+}
+
+/**
+ * $XDG_CACHE_HOME wherever it is set to an absolute path. Otherwise
+ * %LOCALAPPDATA% on Windows, which is where Windows expects a cache, and
+ * ~/.cache everywhere else. A relative XDG_CACHE_HOME is ignored, which is
+ * what the XDG Base Directory specification says to do with one.
+ *
+ * Platform and home are arguments so the Windows branches can be tested on
+ * Linux and the other way round.
+ */
+export function defaultCacheDir(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): string {
+  const paths = pathsFor(platform);
+  const absolute = (value: string | undefined): string | undefined => (value && paths.isAbsolute(value) ? value : undefined);
+  const base =
+    absolute(env["XDG_CACHE_HOME"]) ??
+    (platform === "win32" ? absolute(env["LOCALAPPDATA"]) : undefined) ??
+    paths.join(home, ".cache");
+  return paths.join(base, "make-the-ferry");
+}
+
+/** Reads the three settings. Throws ConfigError, at startup, for one that cannot be used. */
+export function optionsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): { url: string; localPath: string | undefined; cacheDir: string } {
+  const feedUrl = env["MAKE_THE_FERRY_FEED_URL"];
+  const feedPath = env["MAKE_THE_FERRY_FEED_PATH"];
+  const cacheDir = env["MAKE_THE_FERRY_CACHE_DIR"];
   return {
-    url: env["MAKE_THE_FERRY_FEED_URL"] || DEFAULT_FEED_URL,
-    localPath: env["MAKE_THE_FERRY_FEED_PATH"] || undefined,
-    cacheDir: env["MAKE_THE_FERRY_CACHE_DIR"] || defaultCacheDir(env),
+    url: feedUrl ? urlFromEnv("MAKE_THE_FERRY_FEED_URL", feedUrl) : DEFAULT_FEED_URL,
+    localPath: feedPath ? pathFromEnv("MAKE_THE_FERRY_FEED_PATH", feedPath, platform, home) : undefined,
+    cacheDir: cacheDir ? pathFromEnv("MAKE_THE_FERRY_CACHE_DIR", cacheDir, platform, home) : defaultCacheDir(env, platform, home),
   };
 }
 
