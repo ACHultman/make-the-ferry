@@ -10,7 +10,7 @@ An MCP server and a small web app that answer two questions about BC ferries: wh
   <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset=".github/readme/hero-dark-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg">
   <source media="(max-width: 640px)" srcset=".github/readme/hero-light-narrow.svg">
-  <img src=".github/readme/hero-light.svg" width="836" alt="A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay returns the next four scheduled departures, 07:00, 09:00, 10:00 and 11:00, each with its arrival time, then notes that these are scheduled times only and names the feed version. Second, leave_by for the same crossing with a 40-minute drive and a booking: for the 07:00, leave by 05:40 and not before 05:20, and so on for the next two sailings, with the working shown: departure, minus 30 minutes cutoff, minus 40 minutes drive, minus 10 minutes buffer.">
+  <img src=".github/readme/hero-light.svg" width="836" alt="A session with the make-the-ferry MCP server on 24 December 2026. First, next_sailings from Tsawwassen to Swartz Bay. The answer opens with a warning that it is holiday week, close to Christmas Day, and these may not be the real times. Then the next four scheduled departures, 17:00, 18:00, 19:00 and 21:00, each with its arrival time, a note that these are scheduled times only, and the feed version. Second, leave_by for the same crossing with a 40-minute drive and a booking. The same warning, then: the 17:00 is too late, for the 18:00 leave by 16:40 and not before 16:20, for the 19:00 leave by 17:40, with the working shown: departure, minus 30 minutes cutoff, minus 40 minutes drive, minus 10 minutes buffer.">
 </picture>
 
 Both read the published schedule. Neither can tell you whether the 3:00 is full. (It is. It is always full.)
@@ -24,7 +24,7 @@ Node 22 or later. CI runs 22, 24 and 26 on Linux, 24 on macOS and Windows. It is
 Claude Code:
 
 ```sh
-claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry#v0.2.0
+claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry#v0.2.1
 ```
 
 Claude Desktop, in `claude_desktop_config.json`:
@@ -34,7 +34,7 @@ Claude Desktop, in `claude_desktop_config.json`:
   "mcpServers": {
     "make-the-ferry": {
       "command": "npx",
-      "args": ["-y", "github:ACHultman/make-the-ferry#v0.2.0"]
+      "args": ["-y", "github:ACHultman/make-the-ferry#v0.2.1"]
     }
   }
 }
@@ -91,15 +91,14 @@ Everything under [What it cannot know](#what-it-cannot-know) applies. It also ha
 
 ## What it looks like
 
-Real output, captured over stdio against the live feed on 24 December 2026 at about 00:25 in Vancouver, which is why everything is hours away.
+Real output, captured over stdio against the live feed on 24 December 2026 at about 15:40 in Vancouver. That is the day before Christmas, so the first two answers open with the holiday warning. The third asks about a Thursday in January, three weeks away, and has none.
 
 ```
-> next_sailings {"from":"tsawwassen","to":"swartz bay","date":"2026-12-24","after":"13:00"}
-Vancouver (Tsawwassen) to Victoria (Swartz Bay), Thu 24 Dec from 13:00
+> next_sailings {"from":"tsawwassen","to":"swartz bay","date":"2026-12-24","after":"17:00"}
+Vancouver (Tsawwassen) to Victoria (Swartz Bay), Thu 24 Dec from 17:00
 
-13:00, arrives 14:35 (1 h 35 min)
-14:00, arrives 15:35 (1 h 35 min)
-15:00, arrives 16:35 (1 h 35 min)
+Holiday week: these may not be the real times. It is close to Christmas Day. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave.
+
 17:00, arrives 18:35 (1 h 35 min)
 18:00, arrives 19:35 (1 h 35 min)
 19:00, arrives 20:35 (1 h 35 min)
@@ -110,12 +109,16 @@ This feed version carries no date-specific exceptions, so holiday changes will n
 Source: BC Ferries GTFS schedule feed, version "UTC: 26-Nov-2026 18:27", last checked just now.
 ```
 
+The warning is there for a reason. That list has an 18:00, and on that day the operator's own page did not.
+
 ```
-> leave_by {"from":"tsawwassen","to":"swartz bay","drive_minutes":40,"has_booking":true,"sailing_time":"15:00"}
+> leave_by {"from":"tsawwassen","to":"swartz bay","drive_minutes":40,"has_booking":true,"sailing_time":"19:00"}
 Vancouver (Tsawwassen) to Victoria (Swartz Bay), driving on, with a booking.
 
-15:00: leave by 13:40. That is in 13 h 14 min. Not before 13:20, or you arrive before check-in opens.
-17:00: leave by 15:40. That is in 15 h 14 min. Not before 15:20, or you arrive before check-in opens.
+Holiday week: these may not be the real times. It is close to Christmas Day. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave.
+
+19:00: leave by 17:40. That is in 1 h 59 min. Not before 17:20, or you arrive before check-in opens.
+21:00: leave by 19:40. That is in 3 h 59 min. Not before 19:20, or you arrive before check-in opens.
 
 Working: departure, minus 30 min cutoff, minus 40 min drive, minus 10 min buffer.
 Booking check-in for vehicles at Vancouver (Tsawwassen) opens 60 and closes 30 minutes before the scheduled departure. (Operator's terminal page, as read 2026-03-03. Not live.)
@@ -126,12 +129,12 @@ Source: BC Ferries GTFS schedule feed, version "UTC: 26-Nov-2026 18:27", last ch
 ```
 
 ```
-> leave_by {"from":"horseshoe bay","to":"langdale","drive_minutes":25}
+> leave_by {"from":"horseshoe bay","to":"langdale","drive_minutes":25,"date":"2027-01-14"}
 Horseshoe Bay (Vancouver) to Langdale (Gibsons), driving on, without a booking.
 
-07:30: leave by 06:45. That is in 6 h 20 min.
-09:50: leave by 09:05. That is in 8 h 40 min.
-12:10: leave by 11:25. That is in 11 h.
+Thu 14 Jan 07:30: leave by Thu 14 Jan 06:45. That is in 495 h 4 min.
+Thu 14 Jan 09:50: leave by Thu 14 Jan 09:05. That is in 497 h 24 min.
+Thu 14 Jan 12:10: leave by Thu 14 Jan 11:25. That is in 499 h 44 min.
 
 Working: departure, minus 10 min cutoff, minus 25 min drive, minus 10 min buffer.
 Ticket sales and check-in for vehicles at Horseshoe Bay (Vancouver) close 10 minutes before the scheduled departure. (Operator's terminal page, as read 2026-12-05. Not live.)
@@ -147,31 +150,39 @@ Source: BC Ferries GTFS schedule feed, version "UTC: 26-Nov-2026 18:27", last ch
 "nanaimo" could be more than one departure terminal: Departure Bay (Nanaimo) (departure-bay-nanaimo); Duke Point (duke-point); Nanaimo Harbour (nanaimo-harbour). Say which.
 ```
 
-The same answers come back as `structuredContent` with ISO 8601 timestamps (`2026-12-24T15:00:00-07:00`), the cutoff rule and its source, and a `source` block:
+The same answers come back as `structuredContent` with ISO 8601 timestamps (`2026-12-24T19:00:00-07:00`), the cutoff rule and its source, a `holiday_warning` that is `null` away from a holiday, and a `source` block:
 
 ```json
 {
-  "name": "BC Ferries GTFS schedule feed",
-  "publisher": "Trillium Solutions, Inc.",
-  "url": "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip",
-  "license": "not stated by the publisher",
-  "feed_version": "UTC: 26-Nov-2026 18:27",
-  "valid_from": "2026-11-26",
-  "valid_to": "2027-03-31",
-  "downloaded_at": "2026-12-24T00:24:57-07:00",
-  "last_checked_at": "2026-12-24T00:24:57-07:00",
-  "last_modified": "2026-11-26T11:45:53-07:00",
-  "age_minutes": 0,
-  "stale": false,
-  "stale_reason": null
+  "holiday_warning": {
+    "holiday": "Christmas Day",
+    "holiday_date": "2026-12-25",
+    "title": "Holiday week: these may not be the real times",
+    "detail": "It is close to Christmas Day. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave."
+  },
+  "source": {
+    "name": "BC Ferries GTFS schedule feed",
+    "publisher": "Trillium Solutions, Inc.",
+    "url": "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip",
+    "license": "not stated by the publisher",
+    "feed_version": "UTC: 26-Nov-2026 18:27",
+    "valid_from": "2026-11-26",
+    "valid_to": "2027-03-31",
+    "downloaded_at": "2026-12-24T15:40:06-07:00",
+    "last_checked_at": "2026-12-24T15:40:06-07:00",
+    "last_modified": "2026-11-26T11:45:53-07:00",
+    "age_minutes": 0,
+    "stale": false,
+    "stale_reason": null
+  }
 }
 ```
 
 ## More on installing
 
-Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry#v0.2.0`, or clone, `npm install`, and point your client at `node dist/index.js`. `--version` prints the version and exits. `--help` lists the settings.
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry#v0.2.1`, or clone, `npm install`, and point your client at `node dist/index.js`. `--version` prints the version and exits. `--help` lists the settings.
 
-**Pinning.** `#v0.2.0` is a tag, and it is what I would use. Without it you get whatever `main` is on the day npm's cache is cold. To pin a commit instead, use a short SHA (`#45aca0a051f6`). A full 40-character SHA fails under `npx` on npm 10 with "GitFetcher requires an Arborist constructor to pack a tarball". npm 11 and 12 accept it. Releases are listed in [CHANGELOG.md](CHANGELOG.md).
+**Pinning.** `#v0.2.1` is a tag, and it is what I would use. Without it you get whatever `main` is on the day npm's cache is cold. To pin a commit instead, use a short SHA (`#1f55b9c9ec84` is the commit v0.2.0 points at). A full 40-character SHA fails under `npx` on npm 10 with "GitFetcher requires an Arborist constructor to pack a tarball". npm 11 and 12 accept it. Releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
 **npm versions.** CI installs from git with npm 10, 11 and 12 on every commit, from an empty directory with an empty cache. npm 12 refuses git dependencies by default (`EALLOWGIT`). `--allow-git=root` is enough: it allows the package you named and nothing its dependencies ask for. With that flag npm 12 runs this package's `prepare` script, which is the TypeScript build, the same as npm 10 and 11 do.
 
@@ -198,7 +209,7 @@ The feed does not state a licence. Its `feed_license` field is empty and I have 
 
 - One download, kept on disk. After six hours the server asks the origin whether the file has changed (a conditional request, usually answered with a 304 and no body). In normal use that is a handful of tiny requests a day.
 - A 15 second timeout, three attempts at most, and a ten minute wait after a failed refresh before trying again. A download is abandoned at 25 MB.
-- A User-Agent that says what this is and where to find it: `make-the-ferry/0.2.0 (+https://github.com/ACHultman/make-the-ferry)`.
+- A User-Agent that says what this is and where to find it: `make-the-ferry/0.2.1 (+https://github.com/ACHultman/make-the-ferry)`.
 - If the origin is unreachable and there is a copy on disk, you get the copy, marked `stale`, with the reason.
 - The web app's data build is one more reader of the same kind: one GET of the feed per run, four scheduled runs a day plus one per push to `main`, with the same User-Agent, timeout and retry limit. Browsers never contact the feed's host.
 - The zip itself is not redistributed here, apart from a trimmed copy of eight routes in `test/fixtures` so the tests can run offline. What the site does publish is derived from it: terminal names, route names and sailing times, as JSON, with the feed's version, validity dates and URL attached. The page names the feed, its publisher and the agency, and says that no licence is stated.
@@ -218,13 +229,13 @@ If you publish this feed and would rather I did something differently, open an i
 | Duke Point | 2025-11-30 |
 | Langdale | 2026-07-02 |
 
-**What I deliberately do not use** is bcferries.com itself. Its robots.txt disallows the schedule pages (`/routes-fares`, `/seasonal-schedules`) and asks crawlers for one request per ten seconds, between 04:00 and 08:45 UTC only. The site also sits behind a bot check that turns away anything that is not a browser. Both of those are a no, and I took them as one. The unofficial APIs that scrape the site for live conditions have the same problem at one remove, so this does not use them either.
+**What I deliberately do not use** is bcferries.com itself. Its robots.txt disallows the schedule pages (`/routes-fares`, `/seasonal-schedules`) and asks crawlers for one request per ten seconds, between 09:00 and 12:00 UTC only. That is what it said when I read it on 24 December 2026. The site also sits behind a bot check that turns away anything that is not a browser. Both of those are a no, and I took them as one. The unofficial APIs that scrape the site for live conditions have the same problem at one remove, so this does not use them either.
 
 ## What it cannot know
 
 - **How full a sailing is.** That lives on the operator's current conditions page and nowhere I can legitimately read. Making the cutoff without a booking gets you in the line-up, not on the boat.
 - **Delays and cancellations.** Weather, mechanical trouble, a crew shortage: none of it is in a schedule.
-- **Holiday schedules.** The feed currently carries no date-specific exceptions, so on 25 December this will describe an ordinary Friday, and around Christmas 2026 that was wrong for Tsawwassen to Swartz Bay. The server says so in every answer while that is true. The web app goes further and replaces the answer with a warning near a holiday.
+- **Holiday schedules.** The feed currently carries no date-specific exceptions, so on 25 December this will describe an ordinary Friday, and around Christmas 2026 that was wrong for Tsawwassen to Swartz Bay. The server says so in every answer while that is true. For a date from four days before a BC public holiday to three days after, both go further: `next_sailings` and `leave_by` put a warning above the times and set `holiday_warning` in the structured result, and the web app replaces the answer with the same warning. Neither knows what the holiday timetable is.
 - **Traffic.** `drive_minutes` is yours. So is being wrong about the tunnel.
 - **Connections.** Direct sailings only. It will tell you Tsawwassen does not sail to Horseshoe Bay; it will not route you through Nanaimo.
 - **Fares**, or cutoffs at terminals other than the six above.
@@ -250,7 +261,7 @@ GTFS times are measured from "noon minus twelve hours" and can run past 24:00, s
 
 ```sh
 npm install        # also builds dist/
-npm run check      # typecheck, tests (offline; the network is blocked), build
+npm run check      # typecheck, tests (offline; the network is blocked), server.json, packed-tarball smoke
 npm run e2e        # the built server over stdio against the recorded feed
 npm run smoke      # pack it, install the tarball somewhere clean, run a session in both protocol eras
 npm run pedant     # audit the built server with mcp-pedant
@@ -272,13 +283,20 @@ The Playwright suite runs in Chromium, Firefox and WebKit at a phone and a deskt
 
 Unit tests run against a recorded, trimmed copy of the feed and a small invented one for the cases the real feed does not contain this season (a three-stop route, calendar exceptions, a by-request stop). `test/no-network.ts` makes any stray network call fail. `scripts/trim-feed.mjs` regenerates the fixture from a full feed.
 
-The in-memory tests, the stdio tests, `npm run e2e` and `npm run smoke` each run once per protocol era, 2026-07-28 and the 2025 handshake, and assert which one was negotiated. `npm run e2e` calls every tool with valid arguments and checks each answer against the output schema the server declared, nested fields included. CI also audits the built server with [mcp-pedant](https://github.com/ACHultman/mcp-pedant), pinned to v0.2.0, and fails on anything it finds.
+The in-memory tests, the stdio tests, `npm run e2e` and `npm run smoke` each run once per protocol era, 2026-07-28 and the 2025 handshake, and assert which one was negotiated. `npm run e2e` calls every tool with valid arguments and checks each answer against the output schema the server declared, nested fields included. CI also audits the built server with [mcp-pedant](https://github.com/ACHultman/mcp-pedant), pinned to v0.3.0, and fails on anything it finds.
 
 Windows is covered by CI: the unit tests, the stdio end-to-end and the packed-tarball install all run there. I do not use it day to day, so that is all I can claim.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says what kinds of changes are welcome. Security reports go through [SECURITY.md](SECURITY.md).
 
 Built on the official TypeScript SDK, `@modelcontextprotocol/server` 2.x, over stdio.
+
+## Related
+
+- [mcp-pedant](https://github.com/ACHultman/mcp-pedant): the reviewer. It audits an MCP server and cites the spec for each finding.
+- [mcp-stickler](https://github.com/ACHultman/mcp-stickler): the proxy. It sits between a client and a stdio server and enforces a policy.
+- [careful-mcp-server](https://github.com/ACHultman/careful-mcp-server): the starter. It writes a TypeScript MCP server that passes the review.
+- [claude-plugins](https://github.com/ACHultman/claude-plugins): the marketplace. It installs my MCP servers as Claude Code plugins.
 
 ## Licence
 

@@ -1,6 +1,6 @@
 {
   "name": "make-the-ferry",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "mcpName": "io.github.ACHultman/make-the-ferry",
   "description": "MCP server for BC ferry schedules: next sailings, and when you have to leave the house to make one. Unofficial. Schedules only.",
   "license": "MIT",
@@ -43,7 +43,7 @@
     "hero": "node scripts/render-hero.mjs",
     "smoke": "node scripts/smoke-packed.mjs",
     "mcpb": "node scripts/build-mcpb.mjs",
-    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.2.0 --fail-on low --pass-env MAKE_THE_FERRY_FEED_PATH,MAKE_THE_FERRY_CACHE_DIR -- node dist/index.js"
+    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.3.0 --fail-on low --pass-env MAKE_THE_FERRY_FEED_PATH,MAKE_THE_FERRY_CACHE_DIR -- node dist/index.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",

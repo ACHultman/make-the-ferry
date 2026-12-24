@@ -11,7 +11,7 @@ import { type Page, expect, test } from "@playwright/test";
 import { type Feed, findSailings, parseFeed } from "../../src/gtfs.js";
 import { addDays, formatClock, formatDate, localDateOf, wallTimeToInstant } from "../../src/time.js";
 import { STALE_AFTER_MS } from "../src/core/freshness.js";
-import { holidayNear } from "../src/core/holidays.js";
+import { holidayNear } from "../../src/holidays.js";
 import { type RouteFile, type SnapshotIndex, fromSnapshot, parseIndex } from "../src/core/snapshot.js";
 import { answer } from "../src/core/view.js";
 

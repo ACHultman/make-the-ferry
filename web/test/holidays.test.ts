@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatDate } from "../../src/time.js";
 import { assessTrust, holidayTrust } from "../src/core/freshness.js";
-import { holidayNear, holidaysIn } from "../src/core/holidays.js";
+import { holidayNear, holidaysIn } from "../../src/holidays.js";
 
 const d = (text: string) => {
   const [year, month, day] = text.split("-").map(Number) as [number, number, number];

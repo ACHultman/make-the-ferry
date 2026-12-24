@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+The MCP server now gives the holiday warning the web app got in 0.2.0. No tool was added or removed and no input changed.
+
+### Added
+
+- **A holiday warning in `next_sailings` and `leave_by`.** In 0.2.0 only the web page warned, and the server kept answering with the ordinary weekly times and one line of caveat, including for Tsawwassen to Swartz Bay on 24 December 2026, where the feed was wrong. Now, when the date asked about or the date of a sailing in the answer is from four days before a BC public holiday to three days after, and the feed carries no date-specific exceptions, the text has the warning above the times: "Holiday week: these may not be the real times. It is close to Christmas Day. ..." The times are still listed. The structured result has a new field, `holiday_warning`, with `holiday`, `holiday_date`, `title` and `detail`. It is `null` on any other date and whenever the feed does carry exceptions. Both tools declare it in their output schemas. The standing caveat about holiday changes is unchanged.
+
+### Changed
+
+- The holiday dates, the window and the words of the warning moved from `web/src/core/holidays.ts` to `src/holidays.ts`. The server and the page import the same file, so they warn about the same dates in the same words. The page is unchanged.
+- CI and `npm run pedant` audit the server with mcp-pedant v0.3.0, up from v0.2.0. It still scores 100.
+
+### Fixed
+
+- README: the robots.txt hours for bcferries.com are the ones the file states today (09:00 to 12:00 UTC), the comment on `npm run check` says what it runs, and there is a Related section. CONTRIBUTING says what npm 12 needs.
+
 ## [0.2.0] - 2026-12-24
 
 A web app. The MCP server's three tools, their inputs and their output are unchanged.
@@ -78,6 +95,8 @@ These were found between the first commit and the tag. Nothing was released with
 - On Windows the cache went to `~/.cache`. It now goes to `%LOCALAPPDATA%`.
 - Terminal lists were sorted in the host's locale, so the order could differ between machines.
 
-[Unreleased]: https://github.com/ACHultman/make-the-ferry/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/ACHultman/make-the-ferry/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ACHultman/make-the-ferry/releases/tag/v0.2.1
+[0.2.0]: https://github.com/ACHultman/make-the-ferry/releases/tag/v0.2.0
 [0.1.1]: https://github.com/ACHultman/make-the-ferry/releases/tag/v0.1.1
 [0.1.0]: https://github.com/ACHultman/make-the-ferry/releases/tag/v0.1.0

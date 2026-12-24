@@ -12,8 +12,11 @@
  * holiday timetables seen so far (24 to 30 December 2026, 11 to 16 February
  * 2027 around Family Day, 24 to 31 March 2027 around Easter) all fall inside
  * that. It is a guess at the operator's habits, on the cautious side.
+ *
+ * The web app and the MCP server both import this file, so they warn about
+ * the same dates in the same words.
  */
-import { type LocalDate, addDays, compactDate } from "../../../src/time.js";
+import { type LocalDate, addDays, compactDate } from "./time.js";
 
 export const DAYS_BEFORE = 4;
 export const DAYS_AFTER = 3;
@@ -92,3 +95,31 @@ export function holidayNear(date: LocalDate): Holiday | undefined {
 }
 
 export const sameDay = (a: LocalDate, b: LocalDate): boolean => compactDate(a) === compactDate(b);
+
+/** What is said, on the page and by the server, when a date on show is near a holiday. */
+export interface HolidayWarning {
+  readonly holiday: Holiday;
+  readonly title: string;
+  readonly detail: string;
+}
+
+export const HOLIDAY_WARNING_TITLE = "Holiday week: these may not be the real times";
+
+/**
+ * The warning for a set of dates, or nothing. There is none when the feed
+ * carries date-specific exceptions, because then it may well have the holiday
+ * timetable, and none when no date is inside a holiday window. The first date
+ * that is near a holiday names it.
+ */
+export function holidayWarning(feedHasExceptions: boolean, dates: readonly LocalDate[]): HolidayWarning | undefined {
+  if (feedHasExceptions) return undefined;
+  const holiday = dates.map(holidayNear).find((found) => found !== undefined);
+  if (!holiday) return undefined;
+  return {
+    holiday,
+    title: HOLIDAY_WARNING_TITLE,
+    detail:
+      `It is close to ${holiday.name}. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. ` +
+      "Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave.",
+  };
+}

@@ -67,7 +67,7 @@ jobs:
       # The reviewer is pinned to a release so its rules hold still. Dependabot
       # proposes the next one; test/release.test.ts holds the pin in
       # `npm run pedant` to the same release.
-      - uses: ACHultman/mcp-pedant@3d2b3b9fd0ad978807e8808eb0c0e50173e19038 # v0.2.0
+      - uses: ACHultman/mcp-pedant@4bab7d63df16e07fd724fd7bf104e7cc31af4bc9 # v0.3.0
         with:
           target: node dist/index.js
           fail-on: low
