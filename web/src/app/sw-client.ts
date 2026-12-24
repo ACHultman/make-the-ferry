@@ -45,9 +45,8 @@ export function registerServiceWorker(hooks: UpdateHooks): UpdateHandle {
 
   // Reload when a worker holding a different shell takes over, so no tab runs
   // old code against a new cache. The first worker claiming a page that had none
-  // is not that. Nor is the same worker announced twice, which Firefox on Linux
-  // does on some first visits: the page was reloading itself for nothing. So the
-  // question asked is what the controller holds, not how many times it changed.
+  // is not that, and nor is the same worker announced twice. So the question
+  // asked is what the controller holds, not how many times it changed.
   let held: Promise<string | undefined> | undefined = container.controller ? versionOf(container.controller) : undefined;
   container.addEventListener("controllerchange", () => {
     const controller = container.controller;
