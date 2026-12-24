@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FeedSource, FeedUnavailableError, USER_AGENT, optionsFromEnv } from "../src/source.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { FeedSource, FeedUnavailableError, USER_AGENT, defaultCacheDir, optionsFromEnv } from "../src/source.js";
 import { FIXTURE_PATH, recordedFeedBytes } from "./helpers.js";
 
 const URL_ = "https://feed.example.test/gtfs.zip";
@@ -194,6 +195,52 @@ describe("FeedSource", () => {
     await expect(make(fetch).get()).rejects.toThrow(/implausibly large/);
   });
 
+  it("stops reading a download with no declared length once it passes the limit", async () => {
+    // 26 MB in 1 MB chunks, no Content-Length. The body must be cancelled, not buffered whole.
+    let pulled = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        if (pulled > 200) controller.close();
+        else controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const { fetch, calls } = origin(new Response(body, { status: 200 }));
+    await expect(make(fetch).get()).rejects.toThrow(/implausibly large/);
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThan(40);
+    expect(calls).toHaveLength(1); // not retried: it would be just as large the second time
+  });
+
+  it("retries a download that drops partway through the body", async () => {
+    const broken = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.error(new Error("socket hang up"));
+          },
+        }),
+        { status: 200 },
+      );
+    const { fetch, calls } = origin(broken, ok());
+    const snapshot = await make(fetch).get();
+    expect(calls).toHaveLength(2);
+    expect(snapshot.stamp.stale).toBe(false);
+  });
+
+  it("asks again when the last check is stamped in the future, because the clock moved", async () => {
+    const { fetch, calls } = origin(ok(), notModified());
+    const source = make(fetch);
+    await source.get();
+    clock = new Date(clock.getTime() - 48 * HOUR);
+    await source.get();
+    expect(calls).toHaveLength(2);
+  });
+
   it("ignores a corrupt cache and starts clean", async () => {
     writeFileSync(join(dir, "feed.json"), "{not json");
     writeFileSync(join(dir, "feed.zip"), "nope");
@@ -212,14 +259,31 @@ describe("FeedSource", () => {
     const { fetch, calls } = origin();
     const snapshot = await make(fetch, { localPath: FIXTURE_PATH }).get();
     expect(calls).toHaveLength(0);
-    expect(snapshot.stamp.url).toBe(`file://${FIXTURE_PATH}`);
+    expect(snapshot.stamp.url).toBe(pathToFileURL(FIXTURE_PATH).href);
     await expect(make(fetch, { localPath: join(dir, "missing.zip") }).get()).rejects.toThrow(/Could not read the local schedule feed/);
+  });
+
+  it("gives a local path with spaces in it a URL that is still a URL", async () => {
+    const path = join(dir, "my feeds", "feed copy.zip");
+    mkdirSync(join(dir, "my feeds"));
+    writeFileSync(path, recordedFeedBytes());
+    const snapshot = await make(origin().fetch, { localPath: path }).get();
+    expect(snapshot.stamp.url).toMatch(/^file:\/\/\/.*my%20feeds\/feed%20copy\.zip$/);
+    expect(fileURLToPath(snapshot.stamp.url)).toBe(path);
+  });
+
+  it("reports a local file that is not a feed as no schedule, naming the file", async () => {
+    const path = join(dir, "not-a-feed.zip");
+    writeFileSync(path, "definitely not a zip");
+    const failure = make(origin().fetch, { localPath: path }).get();
+    await expect(failure).rejects.toBeInstanceOf(FeedUnavailableError);
+    await expect(failure).rejects.toThrow(/not-a-feed\.zip could not be used\. The schedule feed is not a readable zip archive\./);
   });
 
   it("takes its configuration from the environment", () => {
     expect(optionsFromEnv({ XDG_CACHE_HOME: "/x" })).toMatchObject({
       url: "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip",
-      cacheDir: "/x/make-the-ferry",
+      cacheDir: join("/x", "make-the-ferry"),
       localPath: undefined,
     });
     expect(optionsFromEnv({ MAKE_THE_FERRY_FEED_PATH: "/f.zip", MAKE_THE_FERRY_CACHE_DIR: "/c", MAKE_THE_FERRY_FEED_URL: "https://m" })).toEqual({
@@ -227,6 +291,19 @@ describe("FeedSource", () => {
       cacheDir: "/c",
       localPath: "/f.zip",
     });
+  });
+});
+
+describe("where the cache goes", () => {
+  it("honours XDG_CACHE_HOME on every platform", () => {
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "/x", LOCALAPPDATA: "/local" }, "win32")).toBe(join("/x", "make-the-ferry"));
+    expect(defaultCacheDir({ XDG_CACHE_HOME: "/x" }, "linux")).toBe(join("/x", "make-the-ferry"));
+  });
+
+  it("uses %LOCALAPPDATA% on Windows and ~/.cache elsewhere", () => {
+    expect(defaultCacheDir({ LOCALAPPDATA: "/local" }, "win32")).toBe(join("/local", "make-the-ferry"));
+    expect(defaultCacheDir({ LOCALAPPDATA: "/local" }, "darwin")).toBe(join(homedir(), ".cache", "make-the-ferry"));
+    expect(defaultCacheDir({}, "win32")).toBe(join(homedir(), ".cache", "make-the-ferry"));
   });
 });
 

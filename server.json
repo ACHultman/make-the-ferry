@@ -1,0 +1,13 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ACHultman/make-the-ferry",
+  "title": "Make the Ferry",
+  "description": "BC ferry schedules: next sailings, and when to leave the house to make one. Unofficial.",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/ACHultman/make-the-ferry#install",
+  "repository": {
+    "url": "https://github.com/ACHultman/make-the-ferry",
+    "source": "github",
+    "id": "1509770389"
+  }
+}
