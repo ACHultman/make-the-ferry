@@ -8,7 +8,7 @@ test.describe("the answer", () => {
     // 14:00, minus the 5-minute drive-up cutoff, minus 30 travel, minus 10 buffer.
     await expect(kicker(page)).toHaveText("Leave by");
     await expect(big(page)).toHaveText("13:15");
-    await expect(big(page).locator("time")).toHaveAttribute("datetime", "2026-12-24T13:15:00-07:00");
+    await expect(big(page).locator("time")).toHaveAttribute("datetime", "2027-01-14T13:15:00-07:00");
     await expect(page.locator("#answer")).toContainText("To make the 14:00 sailing from Vancouver (Tsawwassen). Arrives Victoria (Swartz Bay) 15:35.");
     await expect(page.locator("#answer .working")).toHaveText("14:00 sailing, minus 5 min check-in cutoff, minus 30 min travel, minus 10 min buffer.");
     await expect(page.locator("#answer .caveat")).toHaveText("Making the cutoff without a booking gets you into the line-up. It does not get you onto the boat.");
@@ -16,7 +16,7 @@ test.describe("the answer", () => {
     await expect(sailings(page).locator(".sailing-time")).toHaveText(["14:00", "15:00", "17:00", "18:00", "19:00", "21:00"]);
     await expect(sailings(page).first()).toContainText("next you can make");
     await expect(page.locator("#data-status")).toHaveText(
-      "Published schedule for Thu 26 Nov 2026 to Wed 31 Mar 2027. Data built Thu 24 Dec at 12:00, 1 h 5 min ago.",
+      "Published schedule for Thu 26 Nov 2026 to Wed 31 Mar 2027. Data built Thu 14 Jan at 12:00, 1 h 5 min ago.",
     );
     await axe(page);
   });
@@ -27,14 +27,14 @@ test.describe("the answer", () => {
     await page.clock.runFor(2000);
     await expect(page.locator("#count")).not.toHaveText(first ?? "");
 
-    await page.clock.setFixedTime(new Date("2026-12-24T20:10:30Z")); // 13:10:30, four and a half minutes left
+    await page.clock.setFixedTime(new Date("2027-01-14T20:10:30Z")); // 13:10:30, four and a half minutes left
     await page.clock.runFor(1100);
     await expect(kicker(page)).toHaveText("Leave now");
     await expect(big(page)).toHaveText("13:15");
     await expect(page.locator("#answer .count")).toHaveText("4 min 30 s to spare");
     await expect(page.locator("#announce")).toHaveText("Leave now for the 14:00 sailing. Leave by 13:15.");
 
-    await page.clock.setFixedTime(new Date("2026-12-24T20:15:01Z")); // 13:15:01
+    await page.clock.setFixedTime(new Date("2027-01-14T20:15:01Z")); // 13:15:01
     await page.clock.runFor(1100);
     await expect(kicker(page)).toHaveText("Leave by");
     await expect(big(page)).toHaveText("14:15");
@@ -42,7 +42,7 @@ test.describe("the answer", () => {
     await expect(sailings(page).nth(1)).toContainText("next you can make");
     await expect(page.locator("#announce")).toHaveText("Leave by 14:15 for the 15:00 sailing. That is in 59 min.");
 
-    await page.clock.setFixedTime(new Date("2026-12-24T21:00:01Z")); // the 14:00 has left
+    await page.clock.setFixedTime(new Date("2027-01-14T21:00:01Z")); // the 14:00 has left
     await page.clock.runFor(1100);
     await expect(sailings(page).locator(".sailing-time")).toHaveText(["15:00", "17:00", "18:00", "19:00", "21:00"]);
   });
@@ -126,8 +126,8 @@ test.describe("the answer", () => {
   test("shows tomorrow, and any date the feed covers, and nothing it does not", async ({ page, site }) => {
     await open(page, site);
     await page.getByRole("button", { name: "Tomorrow" }).click();
-    await expect(page.locator("#date")).toHaveValue("2026-12-25");
-    await expect(page.locator("#sailings-note")).toContainText("tomorrow (Fri 25 Dec). The whole day.");
+    await expect(page.locator("#date")).toHaveValue("2027-01-15");
+    await expect(page.locator("#sailings-note")).toContainText("tomorrow (Fri 15 Jan). The whole day.");
     await expect(sailings(page).locator(".sailing-time").first()).toHaveText("07:00");
     // Asked about tomorrow, the big type is tomorrow's first sailing, as the server's leave_by answers with a date.
     await expect(kicker(page)).toHaveText("Leave by · tomorrow");
@@ -137,7 +137,7 @@ test.describe("the answer", () => {
     await expect(page.locator("#sailings-note")).toContainText("Mon 1 Feb");
     await expect(sailings(page).first()).toContainText("leave by 06:15 Mon 1 Feb");
     await expect(page.getByRole("button", { name: "Tomorrow" })).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator("#date")).toHaveAttribute("min", "2026-12-24");
+    await expect(page.locator("#date")).toHaveAttribute("min", "2027-01-14");
     await expect(page.locator("#date")).toHaveAttribute("max", "2027-03-31");
 
     await page.locator("#date").fill("2027-04-02");
@@ -151,7 +151,7 @@ test.describe("the answer", () => {
   });
 
   test("lets you aim for a particular sailing, including one you have already missed", async ({ page, site }) => {
-    await open(page, site, new Date("2026-12-24T20:20:00Z")); // 13:20: too late for the 14:00
+    await open(page, site, new Date("2027-01-14T20:20:00Z")); // 13:20: too late for the 14:00
     await expect(big(page)).toHaveText("14:15");
     await sailings(page).nth(3).click();
     await expect(big(page)).toHaveText("17:15");
@@ -181,8 +181,8 @@ test.describe("the answer", () => {
   });
 
   test("names the next day when nothing more sails today", async ({ page, site }) => {
-    await open(page, site, new Date("2026-12-25T06:30:00Z")); // 23:30 on the 24th in Vancouver
-    await expect(page.locator("#date")).toHaveValue("2026-12-24");
+    await open(page, site, new Date("2027-01-15T06:30:00Z")); // 23:30 on the 14th in Vancouver
+    await expect(page.locator("#date")).toHaveValue("2027-01-14");
     await expect(page.locator("#sailings-note")).toContainText("Nothing more is scheduled today.");
     await expect(kicker(page)).toHaveText("Leave by · tomorrow");
     await expect(big(page)).toHaveText("06:15");

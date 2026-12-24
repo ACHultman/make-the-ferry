@@ -35,7 +35,10 @@ export function buildData(feed: Feed, options: BuildOptions): BuiltData {
   }
   const index: SnapshotIndex = {
     format: DATA_FORMAT,
-    build: sha(routes.map((r) => r.file).join("\n") + JSON.stringify(snapshot.terminals)).slice(0, 12),
+    // Everything a page computes from: the route files, the terminals, and the dates and version the feed declares.
+    build: sha(
+      routes.map((r) => r.file).join("\n") + JSON.stringify(snapshot.terminals) + JSON.stringify([feed.info.validFrom, feed.info.validTo, feed.info.version]),
+    ).slice(0, 12),
     builtAt: options.builtAt.toISOString(),
     source: {
       name: `${feed.info.agencyName || "Operator"} GTFS schedule feed`,
@@ -142,11 +145,16 @@ export function verifyData(original: Feed, files: ReadonlyMap<string, string>): 
  * that is far more likely a broken export than a real change, and the last
  * good data is the better thing to keep showing.
  */
-export function plausible(next: SnapshotIndex, previous: SnapshotIndex | undefined): string | undefined {
+export function plausible(next: SnapshotIndex, previous: SnapshotIndex | undefined, today?: string): string | undefined {
   if (next.routes.length === 0 || next.terminals.length === 0) return "The feed has no routes or no terminals.";
   if (!/^\d{8}$/.test(next.source.validFrom) || !/^\d{8}$/.test(next.source.validTo)) return "The feed does not say which dates it covers.";
   if (next.source.validTo < next.source.validFrom) return "The feed's last date is before its first.";
   if (!previous) return undefined;
+  // A feed for next season posted early, or last season's left up: keep the one that covers today.
+  const covers = (index: SnapshotIndex): boolean => today === undefined || (index.source.validFrom <= today && today <= index.source.validTo);
+  if (!covers(next) && covers(previous)) {
+    return `The feed covers ${next.source.validFrom} to ${next.source.validTo}, which does not include today. The site is serving a schedule that does. Refusing to replace it.`;
+  }
   if (next.routes.length * 2 < previous.routes.length) {
     return `The feed has ${next.routes.length} routes. The site is serving ${previous.routes.length}. Refusing to replace it with less than half.`;
   }

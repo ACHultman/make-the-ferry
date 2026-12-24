@@ -76,6 +76,7 @@ Your browser never talks to BC Ferries or to the feed's host. A GitHub Actions w
 
 - **The feed is down, or fails a check.** The site keeps the schedule it already has, with its original build time. The workflow opens one issue labelled `data-pipeline`, or updates it if it is already open, and closes it on the first run that succeeds. Scheduled runs keep trying.
 - **The data gets old.** The page shows the feed's validity dates and when the data was built, next to the answer. If the data is more than 48 hours old, it says so in a box above the times and stops presenting them as the answer. If today is outside the feed's validity dates, it shows no times at all.
+- **It is near a public holiday.** BC Ferries runs a different timetable around holidays, and the feed is supposed to carry that as date-specific exceptions. It currently carries none. I compared the two on Thursday 24 December 2026: for Tsawwassen to Swartz Bay the feed listed an 18:00 that the operator's page did not, and lacked the 08:00 and 12:00 that it did. Horseshoe Bay to Langdale matched sailing for sailing. So while the feed has no exceptions, any date from four days before a BC public holiday to three days after gets a warning box in place of the big number, with a link to the operator's schedules. The times stay on the page, labelled as the ordinary weekly ones.
 - **You are offline.** You get the last schedule your browser downloaded, marked offline with its build time, and the same 48 hour rule.
 - **Your phone's clock is wrong.** If the clock is behind the time the data was built, the page says the clock looks wrong instead of counting down from it.
 - **A new version of the app.** The service worker caches the page and its code, never the schedule. A new version waits until you press Reload on the notice it shows. It does not swap code under a page you are reading.
@@ -221,7 +222,7 @@ If you publish this feed and would rather I did something differently, open an i
 
 - **How full a sailing is.** That lives on the operator's current conditions page and nowhere I can legitimately read. Making the cutoff without a booking gets you in the line-up, not on the boat.
 - **Delays and cancellations.** Weather, mechanical trouble, a crew shortage: none of it is in a schedule.
-- **Holiday schedules.** The feed currently carries no date-specific exceptions, so on 25 December this will describe an ordinary Friday. The server says so in every answer while that is true.
+- **Holiday schedules.** The feed currently carries no date-specific exceptions, so on 25 December this will describe an ordinary Friday, and around Christmas 2026 that was wrong for Tsawwassen to Swartz Bay. The server says so in every answer while that is true. The web app goes further and replaces the answer with a warning near a holiday.
 - **Traffic.** `drive_minutes` is yours. So is being wrong about the tunnel.
 - **Connections.** Direct sailings only. It will tell you Tsawwassen does not sail to Horseshoe Bay; it will not route you through Nanaimo.
 - **Fares**, or cutoffs at terminals other than the six above.

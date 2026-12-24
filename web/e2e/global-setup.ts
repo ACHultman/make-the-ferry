@@ -1,7 +1,7 @@
 /**
  * Build the copies of the site the tests serve, once, into .e2e/:
  *
- *   a       the app, with the recorded feed, built 12:00 Pacific on 24 Dec 2026
+ *   a       the app, with the recorded feed, built 12:00 Pacific on 14 Jan 2027
  *   b       a later build of the app (different bytes), and a later schedule in
  *           which every 14:00 has moved to 14:20
  *   dst-*   the app with the invented feed, which covers 2025 to 2027 and so
@@ -34,12 +34,15 @@ export default function setup(): void {
     node("tools/build-site.mjs", "--out", join(E2E, name), "--label", label);
     node("tools/run.mjs", "tools/build-data.ts", "--feed", feed, "--out", join(E2E, name, "data"), "--now", now);
   };
-  build("a", "a", recorded, "2026-12-24T19:00:00Z");
-  build("b", "b", join(E2E, "feeds", "moved.zip"), "2026-12-24T21:00:00Z");
+  build("a", "a", recorded, "2027-01-14T19:00:00Z");
+  build("b", "b", join(E2E, "feeds", "moved.zip"), "2027-01-14T21:00:00Z");
   // One build of the invented schedule the day before each clock change, so none of them is stale on the day.
   for (const [name, now] of [["dst-2025-03", "2025-03-08T19:00:00Z"], ["dst-2025-11", "2025-11-01T19:00:00Z"], ["dst-2026-11", "2026-10-31T19:00:00Z"]] as const) {
     build(name, "dst", join(E2E, "feeds", "invented.zip"), now);
   }
+
+  // The recorded feed again, built on Christmas Eve 2026, when the real one was wrong about Tsawwassen.
+  build("holiday", "a", recorded, "2026-12-24T19:00:00Z");
 
   cpSync(join(E2E, "a"), join(E2E, "future"), { recursive: true });
   const index = JSON.parse(readFileSync(join(E2E, "future", "data", "index.json"), "utf8"));

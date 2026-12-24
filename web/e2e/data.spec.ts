@@ -4,7 +4,7 @@ const again = (page: import("@playwright/test").Page) => page.getByRole("button"
 
 test.describe("old, expired and unreachable schedules", () => {
   test("says loudly when the data is more than two days old, and demotes the times", async ({ page, site }) => {
-    await open(page, site, new Date("2026-12-27T20:05:00Z")); // three days and an hour after the build
+    await open(page, site, new Date("2027-01-17T20:05:00Z")); // three days and an hour after the build
     const warning = page.locator("#answer .warning");
     await expect(warning).toHaveAttribute("role", "alert");
     await expect(warning.locator(".warning-title")).toHaveText("This schedule is 3 days old");
@@ -14,14 +14,14 @@ test.describe("old, expired and unreachable schedules", () => {
     await expect(page.locator("#answer .demoted")).toHaveText("If the schedule has not changed: leave by 13:15 for the 14:00 sailing.");
     await expect(page.locator("#sailings-note")).toContainText("These times are from an old or unverifiable copy of the schedule.");
     await expect(sailings(page).first()).toHaveClass(/unconfirmed/);
-    await expect(page.locator("#data-status")).toContainText("Data built Thu 24 Dec at 12:00, 3 days ago.");
+    await expect(page.locator("#data-status")).toContainText("Data built Thu 14 Jan at 12:00, 3 days ago.");
     await expect(page.locator("#data-status")).toHaveClass(/stale/);
     await expect(page.locator("#announce")).toHaveText("This schedule is 3 days old. Leave by 13:15 for the 14:00 sailing. That is in 9 min.");
     await axe(page);
   });
 
   test("is not loud at 47 hours", async ({ page, site }) => {
-    await open(page, site, new Date("2026-12-26T18:00:00Z"));
+    await open(page, site, new Date("2027-01-16T18:00:00Z"));
     await expect(page.locator("#answer .warning")).toHaveCount(0);
     await expect(big(page)).toHaveText(/^\d\d:\d\d$/);
     await expect(page.locator("#data-status")).toContainText("47 h ago");
@@ -52,7 +52,7 @@ test.describe("old, expired and unreachable schedules", () => {
   });
 
   test("calls out a device clock that is set before the data was built", async ({ page, site }) => {
-    await open(page, site, new Date("2026-12-23T20:05:00Z"));
+    await open(page, site, new Date("2027-01-13T20:05:00Z"));
     await expect(page.locator("#answer .warning-title")).toHaveText("Your device's clock looks wrong");
     await expect(big(page)).toHaveCount(0);
     await expect(page.locator("#answer .demoted")).toContainText("By your device's clock: leave by");
@@ -78,7 +78,7 @@ test.describe("offline", () => {
     await page.reload();
     await expect(page.locator("#data-status")).toContainText("Offline.");
     await expect(page.locator("#data-status")).toHaveText(
-      "Offline. Published schedule for Thu 26 Nov 2026 to Wed 31 Mar 2027. Data built Thu 24 Dec at 12:00, 1 h 5 min ago.",
+      "Offline. Published schedule for Thu 26 Nov 2026 to Wed 31 Mar 2027. Data built Thu 14 Jan at 12:00, 1 h 5 min ago.",
     );
     await expect(page.locator("#data-status")).toHaveClass(/offline/);
     await expect(big(page)).toHaveText("13:15");
@@ -100,7 +100,7 @@ test.describe("offline", () => {
     await open(page, site);
     await controlled(page);
     await context.setOffline(true);
-    await page.clock.setFixedTime(new Date("2026-12-27T20:05:00Z"));
+    await page.clock.setFixedTime(new Date("2027-01-17T20:05:00Z"));
     await page.reload();
     await expect(page.locator("#answer .warning-title")).toHaveText("This schedule is 3 days old");
     await expect(page.locator("#answer .warning")).toContainText("You are offline and this copy has not been refreshed in more than two days.");
@@ -127,11 +127,11 @@ test.describe("a new schedule", () => {
     await expect(page.locator("#data-facts")).toContainText("UTC: 26-Nov-2026 18:27");
 
     site.serve({ data: "b" }); // built 14:00 Pacific; every 14:00 sailing is now 14:20
-    await page.clock.setFixedTime(new Date("2026-12-24T21:02:00Z"));
+    await page.clock.setFixedTime(new Date("2027-01-14T21:02:00Z"));
     await again(page).click();
     await expect(sailings(page).locator(".sailing-time").first()).toHaveText("14:20");
     await expect(page.locator("#data-facts")).toContainText("UTC: 24-Dec-2026 20:30");
-    await expect(page.locator("#data-status")).toContainText("Data built Thu 24 Dec at 14:00, 2 min ago.");
+    await expect(page.locator("#data-status")).toContainText("Data built Thu 14 Jan at 14:00, 2 min ago.");
     await expect(big(page)).toHaveText("14:15"); // the 15:00, since the 14:20 needs you gone by 13:35
 
     // The stored copy is the new schedule, whole, and the old route files are gone.
@@ -153,7 +153,7 @@ test.describe("a new schedule", () => {
   test("is picked up on return to the tab, without anyone pressing anything", async ({ page, site }) => {
     await open(page, site);
     site.serve({ data: "b" });
-    await page.clock.setFixedTime(new Date("2026-12-24T21:02:00Z"));
+    await page.clock.setFixedTime(new Date("2027-01-14T21:02:00Z"));
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect(sailings(page).locator(".sailing-time").first()).toHaveText("14:20");
   });

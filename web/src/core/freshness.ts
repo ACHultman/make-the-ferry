@@ -6,7 +6,8 @@
  * own clock is wrong. Each of those is said loudly, in place of a confident
  * time. Being offline with a recent copy is said plainly, and is not an alarm.
  */
-import { compactDate, formatDuration, localDateOf, parseDate, formatDay } from "../../../src/time.js";
+import { type LocalDate, compactDate, formatDuration, localDateOf, parseDate, formatDay } from "../../../src/time.js";
+import { holidayNear } from "./holidays.js";
 
 /** The build runs every six hours. Seven missed runs in a row is not a blip. */
 export const STALE_AFTER_MS = 48 * 3_600_000;
@@ -20,6 +21,8 @@ export type TrustLevel =
   | "ok"
   /** Could not reach the site just now. The copy is recent. */
   | "offline"
+  /** Near a public holiday, with a feed that carries no holiday changes. Times are shown, demoted and labelled. */
+  | "holiday"
   /** Older than STALE_AFTER_MS. Times are shown, demoted and labelled. */
   | "stale"
   /** Today is after the feed's last date. No times. */
@@ -116,8 +119,32 @@ export function assessTrust(data: TrustInput, now: Date, link: Link): Trust {
       loud: false,
       blocked: false,
       title: "Offline",
-      detail: `Showing the schedule as downloaded. It was built ${formatAge(ageMs)} ago.`,
+      // No age in here: this text is part of what decides a re-render, and an age changes every minute.
+      detail: "Showing the schedule as last downloaded.",
     };
   }
   return { ...base, level: "ok", loud: false, blocked: false, title: "", detail: "" };
+}
+
+/**
+ * The schedule is fresh, and still not to be trusted: a date on show is near a
+ * public holiday and the feed has no date-specific exceptions, so what it has
+ * for that date is the ordinary weekly timetable. See holidays.ts for why.
+ * Anything already loud (old data, a wrong clock) stays as it is.
+ */
+export function holidayTrust(trust: Trust, feedHasExceptions: boolean, dates: readonly LocalDate[]): Trust {
+  if (trust.loud || feedHasExceptions) return trust;
+  const holiday = dates.map(holidayNear).find((found) => found !== undefined);
+  if (!holiday) return trust;
+  return {
+    ...trust,
+    level: "holiday",
+    loud: true,
+    blocked: false,
+    title: "Holiday week: these may not be the real times",
+    detail:
+      `It is close to ${holiday.name}. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. ` +
+      "Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave." +
+      (trust.level === "offline" ? " You are also offline, so this copy has not been checked against the site just now." : ""),
+  };
 }

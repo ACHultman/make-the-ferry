@@ -23,7 +23,7 @@ A static page on GitHub Pages. It has no backend, no accounts and no cookies. It
 
 - A content security policy in the page allows scripts, styles, images and requests from its own origin and nothing else. There are no inline scripts or styles. `frame-ancestors` cannot be set from a `<meta>` policy and GitHub Pages does not let me set headers, so the page can be framed.
 - Its schedule data is built in GitHub Actions from the same untrusted feed, through the same parser and limits as above. Names from the feed are put into the page as text, never as HTML.
-- The workflow that deploys the site has write access to Pages and to issues, and to nothing else.
+- The workflow that deploys the site can write to Pages and to issues, and can request the identity token that a Pages deploy needs. It cannot write to the repository.
 
 ## Not in scope
 

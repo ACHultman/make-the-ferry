@@ -12,6 +12,7 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DEFAULT_FEED_URL, FeedSource } from "../../src/source.js";
+import { compactDate, localDateOf } from "../../src/time.js";
 import { parseIndex } from "../src/core/snapshot.js";
 import { buildData, plausible, verifyData } from "./data.js";
 
@@ -52,7 +53,7 @@ async function main(): Promise<void> {
   } catch {
     console.error(`No usable previous index at ${previousPath}. Carrying on without the comparison.`);
   }
-  const objection = plausible(data.index, previous);
+  const objection = plausible(data.index, previous, compactDate(localDateOf(now)));
   if (objection) throw new Error(objection);
 
   const checked = verifyData(feed, data.files);

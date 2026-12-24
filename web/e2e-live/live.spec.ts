@@ -11,6 +11,7 @@ import { type Page, expect, test } from "@playwright/test";
 import { type Feed, findSailings, parseFeed } from "../../src/gtfs.js";
 import { addDays, formatClock, formatDate, localDateOf, wallTimeToInstant } from "../../src/time.js";
 import { STALE_AFTER_MS } from "../src/core/freshness.js";
+import { holidayNear } from "../src/core/holidays.js";
 import { type RouteFile, type SnapshotIndex, fromSnapshot, parseIndex } from "../src/core/snapshot.js";
 import { answer } from "../src/core/view.js";
 
@@ -98,7 +99,11 @@ test("says what the schedule says, for today and tomorrow, on seven routes", asy
     await page.getByRole("button", { name: "Today", exact: true }).click();
     const expected = answer(reference, { fromId: from, toId: to, date: undefined, mode: "vehicle", hasBooking: true, travelMinutes: 40, bufferMinutes: 10, cutoffMinutes: undefined, selectedDeparture: undefined }, new Date());
     if (expected.kind === "ok" && expected.headline && expected.headline.leaveIn > 2) {
-      await expect(page.locator("#answer .big"), `${from} to ${to}`).toHaveText(formatClock(expected.headline.by));
+      // Near a holiday, with a feed that carries no holiday changes, the warning takes the place of the big number.
+      const holiday = !index.hasExceptions && [localDateOf(new Date()), localDateOf(expected.headline.sailing.departure)].some((day) => holidayNear(day) !== undefined);
+      await expect(page.locator("#answer .warning-title"), `${from} to ${to}`).toHaveCount(holiday ? 1 : 0);
+      if (holiday) await expect(page.locator("#answer .demoted")).toContainText(`leave by ${formatClock(expected.headline.by)}`);
+      else await expect(page.locator("#answer .big"), `${from} to ${to}`).toHaveText(formatClock(expected.headline.by));
       await expect(page.locator("#answer .working")).toContainText(`${formatClock(expected.headline.sailing.departure)} sailing, minus ${expected.rule.closesMinutes} min check-in cutoff, minus 40 min travel`);
     }
   }

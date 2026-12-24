@@ -40,14 +40,14 @@ for (const scheme of ["light", "dark"] as const) {
     });
 
     test("leave now", async ({ page, site }, info) => {
-      await open(page, site, new Date("2026-12-24T20:11:00Z"));
+      await open(page, site, new Date("2027-01-14T20:11:00Z"));
       await expect(page.locator("#answer .kicker")).toHaveText("Leave now");
       await axe(page);
       await shoot(page, info, "leave-now", scheme);
     });
 
     test("too late for the one you picked", async ({ page, site }, info) => {
-      await open(page, site, new Date("2026-12-24T20:20:00Z"));
+      await open(page, site, new Date("2027-01-14T20:20:00Z"));
       await sailings(page).first().click();
       await expect(page.locator("#answer .kicker")).toHaveText("Too late for the 14:00 sailing");
       await axe(page);
@@ -55,10 +55,20 @@ for (const scheme of ["light", "dark"] as const) {
     });
 
     test("stale", async ({ page, site }, info) => {
-      await open(page, site, new Date("2026-12-27T20:05:00Z"));
+      await open(page, site, new Date("2027-01-17T20:05:00Z"));
       await expect(page.locator("#answer .warning")).toBeVisible();
       await axe(page);
       await shoot(page, info, "stale", scheme);
+    });
+
+    test.describe("near a holiday", () => {
+      test.use({ variant: "holiday" });
+      test("holiday week", async ({ page, site }, info) => {
+        await open(page, site, new Date("2026-12-24T20:05:00Z"));
+        await expect(page.locator("#answer .warning-title")).toHaveText("Holiday week: these may not be the real times");
+        await axe(page);
+        await shoot(page, info, "holiday", scheme);
+      });
     });
 
     test("expired", async ({ page, site }, info) => {

@@ -9,8 +9,8 @@ import { BASE, staticHandler } from "../tools/static-handler.mjs";
 
 const E2E = join(dirname(fileURLToPath(import.meta.url)), "..", ".e2e");
 
-/** 13:05 on Thursday 24 December 2026 in Vancouver. The recorded feed's "a" build is an hour and five minutes old. */
-export const THURSDAY_1305 = new Date("2026-12-24T20:05:00Z");
+/** 13:05 on Thursday 14 Janember 2026 in Vancouver. The recorded feed's "a" build is an hour and five minutes old. */
+export const THURSDAY_1305 = new Date("2027-01-14T20:05:00Z");
 
 export interface Site {
   readonly url: string;

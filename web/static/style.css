@@ -435,6 +435,7 @@ button:disabled {
 
 .data-status.offline,
 .data-status.stale,
+.data-status.holiday,
 .data-status.expired,
 .data-status.not-started,
 .data-status.clock {

@@ -90,7 +90,7 @@ test.describe("the service worker", () => {
     await open(page, site);
     await controlled(page);
     const other = await context.newPage();
-    await other.clock.install({ time: new Date("2026-12-24T20:05:00Z") });
+    await other.clock.install({ time: new Date("2027-01-14T20:05:00Z") });
     await other.goto(site.url);
     await settled(other);
     await expect(version(other)).toContainText(" a.");
@@ -112,7 +112,7 @@ test.describe("the service worker", () => {
     await expect(page.locator("#notices")).toContainText("A new version of this app is ready.");
     await page.close();
     const next = await context.newPage();
-    await next.clock.install({ time: new Date("2026-12-24T20:05:00Z") });
+    await next.clock.install({ time: new Date("2027-01-14T20:05:00Z") });
     await next.goto(site.url);
     await settled(next);
     await expect(version(next)).toContainText(" b.");

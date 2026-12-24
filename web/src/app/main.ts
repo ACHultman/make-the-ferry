@@ -20,7 +20,7 @@ import {
   offsetMinutes,
   parseDate,
 } from "../../../src/time.js";
-import { type Link, type Trust, assessTrust, formatAge } from "../core/freshness.js";
+import { type Link, type Trust, assessTrust, formatAge, holidayTrust } from "../core/freshness.js";
 import {
   DEFAULTS,
   MAX_BUFFER,
@@ -288,8 +288,16 @@ function question(route: RoutePair): Parameters<typeof answer>[1] {
 
 const time = (instant: Date, text: string): HTMLTimeElement => h("time", { datetime: formatIso(instant) }, text);
 
-function warning(title: string, detail: string): HTMLElement {
-  return h("div", { class: "warning", role: "alert" }, h("p", { class: "warning-title" }, title), h("p", {}, detail));
+const SCHEDULES_URL = "https://www.bcferries.com/routes-fares/schedules";
+
+function warning(title: string, detail: string, link?: { href: string; text: string }): HTMLElement {
+  return h(
+    "div",
+    { class: "warning", role: "alert" },
+    h("p", { class: "warning-title" }, title),
+    h("p", {}, detail),
+    link ? h("p", {}, h("a", { href: link.href, rel: "noopener noreferrer" }, link.text)) : undefined,
+  );
 }
 
 function sailingPhrase(row: Row, today: LocalDate): string {
@@ -358,11 +366,11 @@ function renderAnswer(ans: Answer | undefined, trust: Trust | undefined, now: Da
   if (trust.loud) {
     // Stale data or a wrong clock: the warning takes the place of the big type.
     nodes.push(
-      warning(trust.title, trust.detail),
+      warning(trust.title, trust.detail, trust.level === "holiday" ? { href: SCHEDULES_URL, text: "Schedules at bcferries.com" } : undefined),
       h(
         "p",
         { class: "demoted" },
-        trust.level === "clock" ? "By your device's clock: " : "If the schedule has not changed: ",
+        trust.level === "clock" ? "By your device's clock: " : trust.level === "holiday" ? "If the ordinary timetable is running: " : "If the schedule has not changed: ",
         row.verdict === "too_late" ? "you needed to leave by " : "leave by ",
         time(row.by, clockOn(row.by, today)),
         ` for ${sailingPhrase(row, today)}.`,
@@ -435,7 +443,12 @@ function renderSailings(ans: Answer | undefined, trust: Trust | undefined, now: 
     return;
   }
   const where = `${ans.from.name} to ${ans.to.name}, ${ans.isToday ? "today" : dayWord(ans.date, today) || formatDay(ans.date)} (${formatDay(ans.date)}).`;
-  const unconfirmed = trust.loud ? " These times are from an old or unverifiable copy of the schedule." : "";
+  const unconfirmed =
+    trust.level === "holiday"
+      ? " These are the ordinary weekly times. Around a holiday the real ones can differ."
+      : trust.loud
+        ? " These times are from an old or unverifiable copy of the schedule."
+        : "";
   setText(
     note,
     ans.rows.length === 0
@@ -535,7 +548,7 @@ function renderData(trust: Trust | undefined): void {
       ...([
         ...fact("Schedule covers", `${longDay(source.validFrom)} to ${longDay(source.validTo)}`),
         ...fact("Feed version", source.feedVersion || "not stated"),
-        ...fact("Data built", `${formatDay(localDateOf(built))} ${built.getUTCFullYear()} at ${formatClock(built)} Pacific`),
+        ...fact("Data built", `${formatDay(localDateOf(built))} ${localDateOf(built).year} at ${formatClock(built)} Pacific`),
         ...fact(
           "Last check from this device",
           state.link === "live" ? "reached the site" : state.link === "offline" ? "could not reach the site" : "in progress",
@@ -608,10 +621,13 @@ function render(): void {
 
   const route = currentRoute();
   const loaded = state.loaded;
-  const trust = loaded
+  const measured = loaded
     ? assessTrust({ builtAt: loaded.index.builtAt, validFrom: loaded.feed.info.validFrom, validTo: loaded.feed.info.validTo }, now, state.link)
     : undefined;
   const ans = loaded && route ? answer(loaded.feed, question(route), now) : undefined;
+  // The day being looked at, and the day of the sailing in the big type, which after the last boat is tomorrow.
+  const shown = [state.date ?? today, ...(ans?.kind === "ok" && ans.headline ? [localDateOf(ans.headline.sailing.departure)] : [])];
+  const trust = measured && loaded ? holidayTrust(measured, loaded.index.hasExceptions, shown) : measured;
   // A picked sailing that has left is gone from the list. Stop aiming for it.
   if (ans?.kind === "ok" && state.selected !== undefined && !ans.picked) state.selected = undefined;
 
@@ -826,14 +842,15 @@ async function start(): Promise<void> {
   // Show the copy on this device straight away, then ask the site. Until the site answers, the page says it is checking.
   state.loaded = await readStored();
   render();
-  await check();
 
   // Align the tick to the second so the countdown and the device clock turn over together.
+  // It starts before the site is asked: on a bad connection that question can take twenty seconds.
   const tick = (): void => {
     render();
     setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
   };
   tick();
+  await check();
   setInterval(() => checkIfDue(state.link === "offline" ? RETRY_OFFLINE_MS : CHECK_EVERY_MS), 30_000);
 }
 

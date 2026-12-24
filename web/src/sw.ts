@@ -28,6 +28,14 @@ sw.addEventListener("install", (event) => {
       const cache = await caches.open(CACHE);
       // "reload" so the shell comes from the server, not from an HTTP cache holding the previous one.
       await cache.addAll(__SHELL__.map((path) => new Request(new URL(path, scope()).href, { cache: "reload" })));
+      // Just after a deploy a CDN can hand out the new worker and the old page. A page that names
+      // files this shell does not have would sit on "Loading" for good, so refuse it and try again later.
+      const page = await (await cache.match(new URL("index.html", scope()).href))?.text();
+      const named = __SHELL__.filter((path) => /^assets\/.*\.(js|css)$/.test(path));
+      if (page === undefined || !named.every((path) => page.includes(path))) {
+        await caches.delete(CACHE);
+        throw new Error("The page and this worker are from different builds.");
+      }
     })(),
   );
 });

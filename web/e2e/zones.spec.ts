@@ -9,27 +9,27 @@ for (const zone of elsewhere) {
     test("shows the same Pacific times as a device in Vancouver, and says whose time it is", async ({ page, site }) => {
       await open(page, site);
       await expect(big(page)).toHaveText("13:15");
-      await expect(big(page).locator("time")).toHaveAttribute("datetime", "2026-12-24T13:15:00-07:00");
+      await expect(big(page).locator("time")).toHaveAttribute("datetime", "2027-01-14T13:15:00-07:00");
       await expect(page.locator("#count")).toHaveText(/^9 min \d\d s$/);
       await expect(sailings(page).locator(".sailing-time")).toHaveText(["14:00", "15:00", "17:00", "18:00", "19:00", "21:00"]);
-      await expect(page.locator("#date")).toHaveValue("2026-12-24");
-      await expect(page.locator("#data-status")).toContainText("Data built Thu 24 Dec at 12:00, 1 h 5 min ago.");
+      await expect(page.locator("#date")).toHaveValue("2027-01-14");
+      await expect(page.locator("#data-status")).toContainText("Data built Thu 14 Jan at 12:00, 1 h 5 min ago.");
       await expect(page.locator("#zone-notice")).toContainText(`Times here are Pacific time, as in Vancouver. Your device is set to ${zone}`);
       await axe(page);
     });
 
     test("takes today, tomorrow and a picked date as Vancouver's days", async ({ page, site }) => {
-      // 23:30 on the 24th in Vancouver. Already the 25th in Tokyo, London and St. John's.
-      await open(page, site, new Date("2026-12-25T06:30:00Z"));
-      await expect(page.locator("#date")).toHaveValue("2026-12-24");
+      // 23:30 on the 14th in Vancouver. Already the 25th in Tokyo, London and St. John's.
+      await open(page, site, new Date("2027-01-15T06:30:00Z"));
+      await expect(page.locator("#date")).toHaveValue("2027-01-14");
       await expect(kicker(page)).toHaveText("Leave by · tomorrow");
       await expect(big(page)).toHaveText("06:15");
       await page.getByRole("button", { name: "Tomorrow" }).click();
-      await expect(page.locator("#date")).toHaveValue("2026-12-25");
+      await expect(page.locator("#date")).toHaveValue("2027-01-15");
       await expect(sailings(page).locator(".sailing-time").first()).toHaveText("07:00");
-      await page.locator("#date").fill("2027-01-04");
-      await expect(page.locator("#sailings-note")).toContainText("Mon 4 Jan");
-      await expect(sailings(page).first()).toContainText("leave by 06:15 Mon 4 Jan");
+      await page.locator("#date").fill("2027-01-25");
+      await expect(page.locator("#sailings-note")).toContainText("Mon 25 Jan");
+      await expect(sailings(page).first()).toContainText("leave by 06:15 Mon 25 Jan");
     });
   });
 }

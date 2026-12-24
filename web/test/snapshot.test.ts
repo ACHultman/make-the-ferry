@@ -136,6 +136,12 @@ describe("the plausibility gate", () => {
     expect(plausible({ ...good, routes: good.routes.slice(0, 3) }, good)).toMatch(/less than half/);
     expect(plausible({ ...good, routes: good.routes.map((r) => ({ ...r, bytes: 10 })) }, good)).toMatch(/less than half the size/);
     expect(plausible({ ...good, routes: [] }, undefined)).toMatch(/no routes/);
+    // Next season's feed, posted early, does not replace one that covers today. With nothing to protect, it goes out.
+    const early = { ...good, source: { ...good.source, validFrom: "20270401", validTo: "20270630" } };
+    expect(plausible(early, good, "20270115")).toMatch(/does not include today/);
+    expect(plausible(early, good, "20270402")).toBeUndefined();
+    expect(plausible(early, undefined, "20270115")).toBeUndefined();
+    expect(plausible(good, good, "20270115")).toBeUndefined();
     expect(plausible({ ...good, source: { ...good.source, validTo: "" } }, undefined)).toMatch(/dates/);
     expect(plausible({ ...good, source: { ...good.source, validTo: "20200101" } }, undefined)).toMatch(/before its first/);
   });

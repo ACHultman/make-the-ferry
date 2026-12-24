@@ -2,8 +2,9 @@
  * The data build as the workflow runs it: a command with an exit code, and a
  * directory that is either the new schedule or exactly what it was.
  */
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,5 +75,63 @@ describe("build-data", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/^Data build failed: Could not refresh the schedule feed: /);
     expect(() => readdirSync(join(dir, "unreachable"))).toThrow();
+  });
+});
+
+describe("keep-data", () => {
+  // A stand-in for the live site: serves whatever is in `served` under /site/.
+  let served = "";
+  let fail: string | undefined;
+  const server = createServer((request, response) => {
+    const path = (request.url ?? "").replace(/^\/site\//, "").split("?")[0] ?? "";
+    const file = join(served, path);
+    if (!request.url?.startsWith("/site/") || path === fail || !existsSync(file)) {
+      response.writeHead(404).end("no");
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" }).end(readFileSync(file));
+  });
+  const keep = (...args: string[]) =>
+    new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+      const child = spawn(process.execPath, ["tools/run.mjs", "tools/keep-data.ts", ...args], { cwd: web });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk) => (stdout += chunk));
+      child.stderr.on("data", (chunk) => (stderr += chunk));
+      child.on("close", (status) => done({ status, stdout, stderr }));
+    });
+  const from = () => `http://127.0.0.1:${(server.address() as { port: number }).port}/site/`;
+
+  it("copies the live schedule byte for byte, build time included", async () => {
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    served = join(dir, "live");
+    expect(run("--feed", FIXTURE_PATH, "--out", join(served, "data"), "--now", "2026-12-20T19:00:00Z").status).toBe(0);
+    const out = join(dir, "kept");
+    const result = await keep("--from", from(), "--out", out);
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/built 2026-12-20T19:00:00.000Z, 9 files\./);
+    for (const name of listing(out).filter((n) => n !== "r")) {
+      expect(readFileSync(join(out, name)).equals(readFileSync(join(served, "data", name))), name).toBe(true);
+    }
+  });
+
+  it("fails and writes nothing when one route file is missing", async () => {
+    const index = JSON.parse(readFileSync(join(served, "data", "index.json"), "utf8"));
+    fail = `data/${index.routes[3].file}`;
+    const out = join(dir, "kept-partial");
+    const result = await keep("--from", from(), "--out", out);
+    fail = undefined;
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/^Could not keep the live data: .* answered HTTP 404/);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("fails and writes nothing when there is no live site", async () => {
+    const out = join(dir, "kept-none");
+    const result = await keep("--from", from().replace("/site/", "/elsewhere/"), "--out", out);
+    expect(result.status).toBe(1);
+    expect(existsSync(out)).toBe(false);
+    await new Promise((closed) => server.close(closed));
   });
 });

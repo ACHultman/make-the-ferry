@@ -16,7 +16,7 @@ describe("how far to trust the schedule in hand", () => {
   it("says offline, without alarm, when the site cannot be reached and the copy is recent", () => {
     const trust = assessTrust(data, at("2026-12-25T04:00:00Z"), "offline");
     expect(trust).toMatchObject({ level: "offline", loud: false, blocked: false, title: "Offline" });
-    expect(trust.detail).toBe("Showing the schedule as downloaded. It was built 10 h ago.");
+    expect(trust.detail).toBe("Showing the schedule as last downloaded.");
   });
 
   it("is loud one millisecond after 48 hours, online or off, and not before", () => {
