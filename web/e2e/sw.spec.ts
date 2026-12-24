@@ -10,11 +10,19 @@ const checkForUpdate = (page: import("@playwright/test").Page) =>
 
 test.describe("the service worker", () => {
   test("installs on the first visit without reloading the page, and precaches the shell and nothing else", async ({ page, site }) => {
-    let loads = 0;
-    page.on("load", () => loads++);
     await open(page, site);
+    // A mark on this document. A reload, by the page or by anything else, would wipe it.
+    await page.evaluate(() => ((window as unknown as { firstDocument?: boolean }).firstDocument = true));
     await controlled(page);
-    expect(loads).toBe(1);
+    // Long enough for a second, spurious change of controller to have been acted on.
+    await page.waitForTimeout(500);
+    // Not a count of "load" events: Firefox on the Linux CI runner reports two for one document here,
+    // with the page's own reload mark unset, which sent me after a reload that was not happening.
+    const seen = await page.evaluate(() => ({
+      sameDocument: (window as unknown as { firstDocument?: boolean }).firstDocument === true,
+      reloadedForUpdate: sessionStorage.getItem("make-the-ferry:reloaded-for-update"),
+    }));
+    expect(seen).toEqual({ sameDocument: true, reloadedForUpdate: null });
     await expect(page.locator("#notices")).not.toContainText("new version");
     const cached = await page.evaluate(async () => {
       const [name] = (await caches.keys()).filter((n) => n.startsWith("make-the-ferry-shell-"));

@@ -110,6 +110,10 @@ jobs:
       - name: Chromium, Firefox and WebKit at phone and desktop sizes, with axe
         run: npm run e2e
         working-directory: web
+      # This one failed on this runner and nowhere else, so once is not enough here.
+      - name: The first visit, forty more times in Firefox
+        run: npx playwright test -g "installs on the first visit" --project=firefox-desktop --project=firefox-phone --repeat-each 20 --retries 0 --reporter=line
+        working-directory: web
       - name: Keep the screenshots and the report
         if: always()
         uses: actions/upload-artifact@v7

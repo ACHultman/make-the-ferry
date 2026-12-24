@@ -17,24 +17,13 @@ export interface UpdateHandle {
   readonly check: () => void;
 }
 
+export const RELOADED_KEY = "make-the-ferry:reloaded-for-update";
+
 export function registerServiceWorker(hooks: UpdateHooks): UpdateHandle {
   if (!("serviceWorker" in navigator)) return { check: () => undefined };
   const container = navigator.serviceWorker;
-  let last = container.controller;
   let registration: ServiceWorkerRegistration | undefined;
   let reloading = false;
-
-  container.addEventListener("controllerchange", () => {
-    // The first worker claiming a page that had none is not an update. A
-    // different worker replacing it is. The same worker announced twice, which
-    // Firefox has been seen to do, is neither.
-    const previous = last;
-    last = container.controller;
-    if (previous === null || previous === last) return;
-    if (reloading) return;
-    reloading = true;
-    location.reload();
-  });
 
   /** Which shell a worker holds. Undefined if it does not answer. The worker from the first deployed build does not. */
   const versionOf = (worker: ServiceWorker): Promise<string | undefined> =>
@@ -53,6 +42,31 @@ export function registerServiceWorker(hooks: UpdateHooks): UpdateHandle {
         done(undefined);
       }
     });
+
+  // Reload when a worker holding a different shell takes over, so no tab runs
+  // old code against a new cache. The first worker claiming a page that had none
+  // is not that, and nor is the same worker announced twice. So the question
+  // asked is what the controller holds, not how many times it changed.
+  let held: Promise<string | undefined> | undefined = container.controller ? versionOf(container.controller) : undefined;
+  container.addEventListener("controllerchange", () => {
+    const controller = container.controller;
+    if (!controller) return;
+    const before = held;
+    const now = versionOf(controller);
+    held = now;
+    if (before === undefined) return;
+    void Promise.all([before, now]).then(([was, is]) => {
+      if (reloading || (is !== undefined && was === is)) return;
+      reloading = true;
+      // Marked so that a test, or a person with the console open, can tell this reload from any other.
+      try {
+        sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
+      } catch {
+        // Storage blocked. The reload matters more than the note.
+      }
+      location.reload();
+    });
+  });
 
   // An update is a worker that is installed and waiting behind a different one
   // that controls this page, holding a different shell. I saw Safari show the
