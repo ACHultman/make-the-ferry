@@ -1,0 +1,51 @@
+{
+  "name": "make-the-ferry",
+  "version": "0.1.0",
+  "description": "MCP server for BC ferry schedules: next sailings, and when you have to leave the house to make one. Unofficial. Schedules only.",
+  "license": "MIT",
+  "author": "Adam Hultman",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ACHultman/make-the-ferry.git"
+  },
+  "bugs": "https://github.com/ACHultman/make-the-ferry/issues",
+  "homepage": "https://github.com/ACHultman/make-the-ferry#readme",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ferry",
+    "british-columbia",
+    "gtfs",
+    "schedules"
+  ],
+  "bin": {
+    "make-the-ferry": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "e2e:live": "node scripts/e2e-live.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "fflate": "^0.8.4",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
