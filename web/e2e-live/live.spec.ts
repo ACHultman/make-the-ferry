@@ -116,6 +116,9 @@ test("is accessible, installs its worker, and opens offline with the schedule ma
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join("; ")}`)).toEqual([]);
 
   await page.waitForFunction(async () => navigator.serviceWorker.controller !== null && (await navigator.serviceWorker.getRegistration())?.active?.state === "activated");
+  // A first visit is not an update.
+  await page.waitForTimeout(1000);
+  await expect(page.locator("#notices")).not.toContainText("new version");
   const before = await page.locator("#sailings .sailing-time").allTextContents();
   await context.setOffline(true);
   await page.reload();

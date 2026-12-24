@@ -52,7 +52,10 @@ sw.addEventListener("activate", (event) => {
 });
 
 sw.addEventListener("message", (event) => {
-  if ((event.data as { type?: string } | null)?.type === "SKIP_WAITING") void sw.skipWaiting();
+  const type = (event.data as { type?: string } | null)?.type;
+  if (type === "SKIP_WAITING") void sw.skipWaiting();
+  // The page asks a waiting worker and its own controller which shell each holds, and only offers a reload if they differ.
+  if (type === "VERSION") event.ports[0]?.postMessage(__VERSION__);
 });
 
 sw.addEventListener("fetch", (event) => {
