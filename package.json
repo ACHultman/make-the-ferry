@@ -43,7 +43,7 @@
     "hero": "node scripts/render-hero.mjs",
     "smoke": "node scripts/smoke-packed.mjs",
     "mcpb": "node scripts/build-mcpb.mjs",
-    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.1.0 --fail-on low -- node dist/index.js"
+    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.2.0 --fail-on low --pass-env MAKE_THE_FERRY_FEED_PATH,MAKE_THE_FERRY_CACHE_DIR -- node dist/index.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",

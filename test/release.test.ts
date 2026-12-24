@@ -36,6 +36,35 @@ describe("the version", () => {
   });
 });
 
+describe("the mcp-pedant audit", () => {
+  const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+
+  it("uses the same mcp-pedant release in CI and in `npm run pedant`", () => {
+    // Dependabot moves the pin in the workflow. It cannot see the one in a script string.
+    const inCi = /ACHultman\/mcp-pedant@[0-9a-f]{40} # (v[\d.]+)/.exec(ci)?.[1];
+    const inScript = /ACHultman\/mcp-pedant#(v[\d.]+)/.exec(pkg.scripts.pedant)?.[1];
+    expect(inCi).toBeTruthy();
+    expect(inScript).toBe(inCi);
+  });
+
+  it("hands the audited server the recorded feed both ways, because the reviewer passes on almost no environment", () => {
+    const names = "MAKE_THE_FERRY_FEED_PATH,MAKE_THE_FERRY_CACHE_DIR";
+    expect(ci).toContain(`pass-env: ${names}`);
+    expect(pkg.scripts.pedant).toContain(`--pass-env ${names} `);
+    expect(pkg.scripts.pedant).toContain("--fail-on low");
+    expect(ci).toContain("fail-on: low");
+  });
+
+  it("gives every CI job a timeout", () => {
+    for (const file of ["ci.yml", "release.yml"]) {
+      const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
+      const jobs = text.match(/^ {4}runs-on:/gm)?.length ?? 0;
+      expect(jobs).toBeGreaterThan(0);
+      expect(text.match(/^ {4}timeout-minutes:/gm)?.length, file).toBe(jobs);
+    }
+  });
+});
+
 describe("server.json", () => {
   const validate = (path: string) =>
     spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/validate-server-json.mjs", import.meta.url)), path], { encoding: "utf8" });
