@@ -1,0 +1,290 @@
+/**
+ * Where the schedule comes from, and how old the copy in hand is.
+ *
+ * One zip, published at one URL. It changes a few times a season, so the
+ * polite thing is to download it once, keep it on disk, and ask the origin
+ * "anything new?" with a conditional request a few times a day. If the origin
+ * is unreachable and there is a copy on disk, serve the copy and say so.
+ */
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { type Feed, parseFeed } from "./gtfs.js";
+
+export const DEFAULT_FEED_URL = "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip";
+export const USER_AGENT = "make-the-ferry/0.1 (+https://github.com/ACHultman/make-the-ferry)";
+
+const HOUR = 3_600_000;
+const MAX_FEED_BYTES = 25 * 1024 * 1024;
+
+export interface SourceStamp {
+  readonly url: string;
+  /** When these bytes were downloaded. */
+  readonly downloadedAt: Date;
+  /** When the origin last confirmed these bytes are current. */
+  readonly checkedAt: Date;
+  /** The origin's Last-Modified for the file, if it sent one. */
+  readonly lastModified: Date | undefined;
+  /** True when a refresh was due and failed, so this may be out of date. */
+  readonly stale: boolean;
+  readonly staleReason: string | undefined;
+}
+
+export interface FeedSnapshot {
+  readonly feed: Feed;
+  readonly stamp: SourceStamp;
+}
+
+export class FeedUnavailableError extends Error {
+  override readonly name = "FeedUnavailableError";
+}
+
+export interface FeedSourceOptions {
+  readonly url?: string;
+  /** Read the feed from a local zip and never touch the network. */
+  readonly localPath?: string | undefined;
+  /** Directory for the on-disk copy. `null` keeps it in memory only. */
+  readonly cacheDir?: string | null;
+  /** How long a copy is trusted before asking the origin again. */
+  readonly ttlMs?: number;
+  /** After a failed refresh, how long to wait before trying again. */
+  readonly retryAfterMs?: number;
+  readonly timeoutMs?: number;
+  /** Attempts per refresh, including the first. */
+  readonly attempts?: number;
+  readonly fetch?: typeof fetch;
+  readonly now?: () => Date;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+interface CacheMeta {
+  url: string;
+  etag?: string;
+  lastModified?: string;
+  downloadedAt: string;
+  checkedAt: string;
+}
+
+interface Held {
+  feed: Feed;
+  meta: CacheMeta;
+}
+
+export function defaultCacheDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "make-the-ferry");
+}
+
+export function optionsFromEnv(env: NodeJS.ProcessEnv = process.env): FeedSourceOptions {
+  return {
+    url: env["MAKE_THE_FERRY_FEED_URL"] || DEFAULT_FEED_URL,
+    localPath: env["MAKE_THE_FERRY_FEED_PATH"] || undefined,
+    cacheDir: env["MAKE_THE_FERRY_CACHE_DIR"] || defaultCacheDir(env),
+  };
+}
+
+class RetryableError extends Error {}
+
+export class FeedSource {
+  readonly #url: string;
+  readonly #localPath: string | undefined;
+  readonly #cacheDir: string | null;
+  readonly #ttlMs: number;
+  readonly #retryAfterMs: number;
+  readonly #timeoutMs: number;
+  readonly #attempts: number;
+  readonly #fetch: typeof fetch;
+  readonly #now: () => Date;
+  readonly #sleep: (ms: number) => Promise<void>;
+
+  #held: Held | undefined;
+  #failure: { at: number; reason: string } | undefined;
+  #inFlight: Promise<FeedSnapshot> | undefined;
+
+  constructor(options: FeedSourceOptions = {}) {
+    this.#url = options.url ?? DEFAULT_FEED_URL;
+    this.#localPath = options.localPath;
+    this.#cacheDir = options.cacheDir === undefined ? defaultCacheDir() : options.cacheDir;
+    this.#ttlMs = options.ttlMs ?? 6 * HOUR;
+    this.#retryAfterMs = options.retryAfterMs ?? 10 * 60_000;
+    this.#timeoutMs = options.timeoutMs ?? 15_000;
+    this.#attempts = options.attempts ?? 3;
+    this.#fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#now = options.now ?? (() => new Date());
+    this.#sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  }
+
+  /** The current feed. Concurrent callers share one refresh. */
+  get(): Promise<FeedSnapshot> {
+    this.#inFlight ??= this.#resolve().finally(() => {
+      this.#inFlight = undefined;
+    });
+    return this.#inFlight;
+  }
+
+  async #resolve(): Promise<FeedSnapshot> {
+    if (this.#localPath) return this.#fromLocalFile(this.#localPath);
+
+    this.#held ??= await this.#readDisk();
+    const now = this.#now().getTime();
+    const held = this.#held;
+    if (held && now - Date.parse(held.meta.checkedAt) < this.#ttlMs) return this.#snapshot(held);
+    if (this.#failure && now - this.#failure.at < this.#retryAfterMs) {
+      if (held) return this.#snapshot(held, this.#failure.reason);
+      throw new FeedUnavailableError(this.#failure.reason);
+    }
+
+    try {
+      this.#held = await this.#refresh(held);
+      this.#failure = undefined;
+      return this.#snapshot(this.#held);
+    } catch (error) {
+      const reason = `Could not refresh the schedule feed: ${describe(error)}`;
+      this.#failure = { at: now, reason };
+      if (held) return this.#snapshot(held, reason);
+      throw new FeedUnavailableError(reason, { cause: error });
+    }
+  }
+
+  #snapshot(held: Held, staleReason?: string): FeedSnapshot {
+    return {
+      feed: held.feed,
+      stamp: {
+        url: held.meta.url,
+        downloadedAt: new Date(held.meta.downloadedAt),
+        checkedAt: new Date(held.meta.checkedAt),
+        lastModified: held.meta.lastModified ? validDate(held.meta.lastModified) : undefined,
+        stale: staleReason !== undefined,
+        staleReason,
+      },
+    };
+  }
+
+  async #fromLocalFile(path: string): Promise<FeedSnapshot> {
+    if (!this.#held) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await readFile(path);
+      } catch (cause) {
+        throw new FeedUnavailableError(`Could not read the local schedule feed at ${path}.`, { cause });
+      }
+      const at = this.#now().toISOString();
+      this.#held = { feed: parseFeed(bytes), meta: { url: `file://${path}`, downloadedAt: at, checkedAt: at } };
+    }
+    return this.#snapshot(this.#held);
+  }
+
+  async #refresh(held: Held | undefined): Promise<Held> {
+    const headers: Record<string, string> = { "User-Agent": USER_AGENT, Accept: "application/zip" };
+    if (held?.meta.url === this.#url) {
+      if (held.meta.etag) headers["If-None-Match"] = held.meta.etag;
+      else if (held.meta.lastModified) headers["If-Modified-Since"] = held.meta.lastModified;
+    }
+
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= this.#attempts; attempt++) {
+      if (attempt > 1) await this.#sleep(500 * 3 ** (attempt - 2));
+      try {
+        return await this.#fetchOnce(held, headers);
+      } catch (error) {
+        lastError = error;
+        if (!(error instanceof RetryableError)) break;
+      }
+    }
+    throw lastError;
+  }
+
+  async #fetchOnce(held: Held | undefined, headers: Record<string, string>): Promise<Held> {
+    let response: Response;
+    try {
+      response = await this.#fetch(this.#url, {
+        headers,
+        redirect: "follow",
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+    } catch (error) {
+      // DNS failures, resets and timeouts are worth another try.
+      throw new RetryableError(describe(error), { cause: error });
+    }
+
+    const checkedAt = this.#now().toISOString();
+    if (response.status === 304 && held) {
+      const next: Held = { feed: held.feed, meta: { ...held.meta, checkedAt } };
+      await this.#writeMeta(next.meta);
+      return next;
+    }
+    if (response.status === 429 || response.status >= 500) {
+      throw new RetryableError(`the feed host answered HTTP ${response.status}`);
+    }
+    if (!response.ok) throw new Error(`the feed host answered HTTP ${response.status}`);
+
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared > MAX_FEED_BYTES) throw new Error("the feed is implausibly large");
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      throw new RetryableError(describe(error), { cause: error });
+    }
+    if (bytes.byteLength > MAX_FEED_BYTES) throw new Error("the feed is implausibly large");
+
+    // Parse before keeping. A truncated download must not replace a good copy.
+    const feed = parseFeed(bytes);
+    const meta: CacheMeta = { url: this.#url, downloadedAt: checkedAt, checkedAt };
+    const etag = response.headers.get("etag");
+    const lastModified = response.headers.get("last-modified");
+    if (etag) meta.etag = etag;
+    if (lastModified) meta.lastModified = lastModified;
+    await this.#writeDisk(bytes, meta);
+    return { feed, meta };
+  }
+
+  async #readDisk(): Promise<Held | undefined> {
+    if (!this.#cacheDir) return undefined;
+    try {
+      const meta = JSON.parse(await readFile(join(this.#cacheDir, "feed.json"), "utf8")) as CacheMeta;
+      if (meta.url !== this.#url || !validDate(meta.checkedAt) || !validDate(meta.downloadedAt)) return undefined;
+      return { feed: parseFeed(await readFile(join(this.#cacheDir, "feed.zip"))), meta };
+    } catch {
+      // No cache, or one that no longer parses. Either way, start clean.
+      return undefined;
+    }
+  }
+
+  async #writeDisk(bytes: Uint8Array, meta: CacheMeta): Promise<void> {
+    if (!this.#cacheDir) return;
+    try {
+      await mkdir(this.#cacheDir, { recursive: true });
+      const tmp = join(this.#cacheDir, `feed.zip.${process.pid}.tmp`);
+      await writeFile(tmp, bytes);
+      await rename(tmp, join(this.#cacheDir, "feed.zip"));
+      await this.#writeMeta(meta);
+    } catch {
+      // A read-only home directory costs a download per process, not an error.
+    }
+  }
+
+  async #writeMeta(meta: CacheMeta): Promise<void> {
+    if (!this.#cacheDir) return;
+    try {
+      const tmp = join(this.#cacheDir, `feed.json.${process.pid}.tmp`);
+      await writeFile(tmp, JSON.stringify(meta, null, 2));
+      await rename(tmp, join(this.#cacheDir, "feed.json"));
+    } catch {
+      // As above.
+    }
+  }
+}
+
+function validDate(text: string): Date | undefined {
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+function describe(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === "TimeoutError") return "the request timed out";
+    const cause = error.cause instanceof Error ? ` (${error.cause.message})` : "";
+    return `${error.message}${cause}`;
+  }
+  return String(error);
+}

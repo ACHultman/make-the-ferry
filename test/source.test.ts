@@ -1,0 +1,238 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FeedSource, FeedUnavailableError, USER_AGENT, optionsFromEnv } from "../src/source.js";
+import { FIXTURE_PATH, recordedFeedBytes } from "./helpers.js";
+
+const URL_ = "https://feed.example.test/gtfs.zip";
+const HOUR = 3_600_000;
+
+interface Call {
+  url: string;
+  headers: Record<string, string>;
+}
+
+/** A scripted origin. Each call consumes the next response. */
+function origin(...script: (Response | Error | (() => Response))[]) {
+  const calls: Call[] = [];
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), headers: { ...(init?.headers as Record<string, string>) } });
+    const next = script.shift();
+    if (next === undefined) throw new Error("the test origin was called more often than scripted");
+    if (next instanceof Error) throw next;
+    return typeof next === "function" ? next() : next;
+  }) as typeof globalThis.fetch;
+  return { fetch, calls };
+}
+
+const ok = (headers: Record<string, string> = { etag: '"v1"', "last-modified": "Thu, 26 Nov 2026 18:45:53 GMT" }) =>
+  new Response(recordedFeedBytes(), { status: 200, headers });
+const notModified = () => new Response(null, { status: 304 });
+
+describe("FeedSource", () => {
+  let dir: string;
+  let clock: Date;
+  const now = () => clock;
+  const sleeps: number[] = [];
+  const sleep = async (ms: number) => {
+    sleeps.push(ms);
+  };
+  const make = (fetch: typeof globalThis.fetch, extra = {}) =>
+    new FeedSource({ url: URL_, cacheDir: dir, fetch, now, sleep, ...extra });
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "make-the-ferry-test-"));
+    clock = new Date("2026-12-24T20:00:00Z");
+    sleeps.length = 0;
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("downloads once, identifies itself honestly, and stamps the result", async () => {
+    const { fetch, calls } = origin(ok());
+    const snapshot = await make(fetch).get();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(URL_);
+    expect(calls[0]!.headers["User-Agent"]).toBe(USER_AGENT);
+    expect(USER_AGENT).toMatch(/^make-the-ferry\/[\d.]+ \(\+https:\/\/github\.com\//);
+    expect(USER_AGENT).not.toMatch(/@|Mozilla/);
+    expect(snapshot.feed.info.version).toBe("UTC: 26-Nov-2026 18:27");
+    expect(snapshot.stamp).toMatchObject({ url: URL_, stale: false, downloadedAt: clock, checkedAt: clock });
+    expect(snapshot.stamp.lastModified?.toISOString()).toBe("2026-11-26T18:45:53.000Z");
+  });
+
+  it("answers from memory inside the TTL without touching the origin", async () => {
+    const { fetch, calls } = origin(ok());
+    const source = make(fetch);
+    await source.get();
+    clock = new Date(clock.getTime() + 5 * HOUR);
+    await source.get();
+    await source.get();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("shares one download between concurrent callers", async () => {
+    const { fetch, calls } = origin(ok());
+    const source = make(fetch);
+    const [a, b, c] = await Promise.all([source.get(), source.get(), source.get()]);
+    expect(calls).toHaveLength(1);
+    expect(a.feed).toBe(b.feed);
+    expect(b.feed).toBe(c.feed);
+  });
+
+  it("revalidates with a conditional request after the TTL, and a 304 costs no download", async () => {
+    const { fetch, calls } = origin(ok(), notModified());
+    const source = make(fetch);
+    const first = await source.get();
+    clock = new Date(clock.getTime() + 7 * HOUR);
+    const second = await source.get();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.headers["If-None-Match"]).toBe('"v1"');
+    expect(second.feed).toBe(first.feed);
+    expect(second.stamp.downloadedAt).toEqual(first.stamp.downloadedAt);
+    expect(second.stamp.checkedAt).toEqual(clock);
+    expect(second.stamp.stale).toBe(false);
+  });
+
+  it("falls back to If-Modified-Since when the origin sends no ETag", async () => {
+    const { fetch, calls } = origin(ok({ "last-modified": "Thu, 26 Nov 2026 18:45:53 GMT" }), notModified());
+    const source = make(fetch);
+    await source.get();
+    clock = new Date(clock.getTime() + 7 * HOUR);
+    await source.get();
+    expect(calls[1]!.headers["If-Modified-Since"]).toBe("Thu, 26 Nov 2026 18:45:53 GMT");
+  });
+
+  it("survives a restart: a second process reads the disk copy instead of downloading", async () => {
+    const first = origin(ok());
+    await make(first.fetch).get();
+    const second = origin();
+    clock = new Date(clock.getTime() + HOUR);
+    const snapshot = await make(second.fetch).get();
+    expect(second.calls).toHaveLength(0);
+    expect(snapshot.feed.info.version).toBe("UTC: 26-Nov-2026 18:27");
+    expect(JSON.parse(readFileSync(join(dir, "feed.json"), "utf8"))).toMatchObject({ url: URL_, etag: '"v1"' });
+  });
+
+  it("retries a failing origin a bounded number of times, with backoff", async () => {
+    const { fetch, calls } = origin(new TypeError("fetch failed"), new Response("busy", { status: 503 }), ok());
+    const snapshot = await make(fetch).get();
+    expect(calls).toHaveLength(3);
+    expect(sleeps).toEqual([500, 1500]);
+    expect(snapshot.stamp.stale).toBe(false);
+  });
+
+  it("gives up after three attempts and says why", async () => {
+    const { fetch, calls } = origin(
+      new Response("", { status: 503 }),
+      new Response("", { status: 503 }),
+      new Response("", { status: 503 }),
+    );
+    await expect(make(fetch).get()).rejects.toThrow(FeedUnavailableError);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("does not retry an answer that will not change", async () => {
+    const { fetch, calls } = origin(new Response("", { status: 404 }));
+    await expect(make(fetch).get()).rejects.toThrow(/HTTP 404/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("reports a timeout in plain words", async () => {
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const { fetch } = origin(timeout, timeout, timeout);
+    await expect(make(fetch).get()).rejects.toThrow(/the request timed out/);
+  });
+
+  it("serves the old copy, marked stale, when a refresh fails", async () => {
+    const { fetch, calls } = origin(ok(), new TypeError("fetch failed"), new TypeError("fetch failed"), new TypeError("fetch failed"));
+    const source = make(fetch);
+    const fresh = await source.get();
+    clock = new Date(clock.getTime() + 7 * HOUR);
+    const stale = await source.get();
+
+    expect(calls).toHaveLength(4);
+    expect(stale.feed).toBe(fresh.feed);
+    expect(stale.stamp.stale).toBe(true);
+    expect(stale.stamp.staleReason).toMatch(/Could not refresh the schedule feed: fetch failed/);
+    expect(stale.stamp.checkedAt).toEqual(fresh.stamp.checkedAt);
+  });
+
+  it("does not hammer a failing origin: it waits before trying again", async () => {
+    const { fetch, calls } = origin(ok(), new Response("", { status: 404 }), notModified());
+    const source = make(fetch);
+    await source.get();
+    clock = new Date(clock.getTime() + 7 * HOUR);
+    expect((await source.get()).stamp.stale).toBe(true);
+    clock = new Date(clock.getTime() + 60_000);
+    expect((await source.get()).stamp.stale).toBe(true);
+    expect(calls).toHaveLength(2);
+
+    clock = new Date(clock.getTime() + 10 * 60_000);
+    expect((await source.get()).stamp.stale).toBe(false);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("refuses to replace a good copy with a bad download", async () => {
+    const { fetch } = origin(ok(), new Response("<html>Loading</html>", { status: 200 }));
+    const source = make(fetch);
+    const good = await source.get();
+    clock = new Date(clock.getTime() + 7 * HOUR);
+    const after = await source.get();
+    expect(after.feed).toBe(good.feed);
+    expect(after.stamp.stale).toBe(true);
+
+    // And the copy on disk is still the good one.
+    const restarted = await make(origin().fetch, { ttlMs: 1000 * HOUR }).get();
+    expect(restarted.feed.info.version).toBe("UTC: 26-Nov-2026 18:27");
+  });
+
+  it("refuses an implausibly large download", async () => {
+    const { fetch } = origin(new Response("x", { status: 200, headers: { "content-length": String(500 * 1024 * 1024) } }));
+    await expect(make(fetch).get()).rejects.toThrow(/implausibly large/);
+  });
+
+  it("ignores a corrupt cache and starts clean", async () => {
+    writeFileSync(join(dir, "feed.json"), "{not json");
+    writeFileSync(join(dir, "feed.zip"), "nope");
+    const { fetch, calls } = origin(ok());
+    await make(fetch).get();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("works with no cache directory at all", async () => {
+    const { fetch } = origin(ok());
+    const snapshot = await new FeedSource({ url: URL_, cacheDir: null, fetch, now, sleep }).get();
+    expect(snapshot.feed.terminals.size).toBeGreaterThan(5);
+  });
+
+  it("reads a local file and never calls the network when given a path", async () => {
+    const { fetch, calls } = origin();
+    const snapshot = await make(fetch, { localPath: FIXTURE_PATH }).get();
+    expect(calls).toHaveLength(0);
+    expect(snapshot.stamp.url).toBe(`file://${FIXTURE_PATH}`);
+    await expect(make(fetch, { localPath: join(dir, "missing.zip") }).get()).rejects.toThrow(/Could not read the local schedule feed/);
+  });
+
+  it("takes its configuration from the environment", () => {
+    expect(optionsFromEnv({ XDG_CACHE_HOME: "/x" })).toMatchObject({
+      url: "https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip",
+      cacheDir: "/x/make-the-ferry",
+      localPath: undefined,
+    });
+    expect(optionsFromEnv({ MAKE_THE_FERRY_FEED_PATH: "/f.zip", MAKE_THE_FERRY_CACHE_DIR: "/c", MAKE_THE_FERRY_FEED_URL: "https://m" })).toEqual({
+      url: "https://m",
+      cacheDir: "/c",
+      localPath: "/f.zip",
+    });
+  });
+});
+
+describe("the network really is blocked in tests", () => {
+  it("fails if a FeedSource is built without a fake fetch", async () => {
+    const source = new FeedSource({ url: URL_, cacheDir: null, sleep: async () => {} });
+    await expect(source.get()).rejects.toThrow(/Network access is blocked in tests/);
+  });
+});
