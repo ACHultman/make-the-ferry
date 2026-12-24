@@ -4,6 +4,13 @@
 
 An MCP server that answers two questions about BC ferries: when is the next sailing, and when do I have to leave the house to be on it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset=".github/readme/hero-dark-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg">
+  <source media="(max-width: 640px)" srcset=".github/readme/hero-light-narrow.svg">
+  <img src=".github/readme/hero-light.svg" width="836" alt="A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay returns the next four scheduled departures, 07:00, 09:00, 10:00 and 11:00, each with its arrival time, then notes that these are scheduled times only and names the feed version. Second, leave_by for the same crossing with a 40-minute drive and a booking: for the 07:00, leave by 05:40 and not before 05:20, and so on for the next two sailings, with the working shown: departure, minus 30 minutes cutoff, minus 40 minutes drive, minus 10 minutes buffer.">
+</picture>
+
 It reads the published schedule. It cannot tell you whether the 3:00 is full. (It is. It is always full.)
 
 Not affiliated with, endorsed by, or connected to BC Ferries. This is an unofficial tool built on a public schedule file. For anything that matters, check [bcferries.com](https://www.bcferries.com/) before you get in the car.
