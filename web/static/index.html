@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Make the Ferry: when to leave for a BC ferry (unofficial)</title>
+<meta name="description" content="When do I have to leave to make the ferry? Worked back from the published BC ferry schedule, your travel time and the check-in cutoff. Unofficial. Schedules only.">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12110f" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Make the Ferry">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="%CSS%">
+<script src="%THEME%"></script>
+<script type="module" src="%JS%"></script>
+</head>
+<body>
+<a class="skip" href="#answer">Skip to the answer</a>
+
+<header class="top">
+  <h1>Make the Ferry <span class="unofficial">unofficial</span></h1>
+  <form class="route" id="route" aria-label="Route">
+    <div class="field">
+      <label for="from">From</label>
+      <select id="from" name="from" disabled><option>Loading</option></select>
+    </div>
+    <button type="button" id="swap" class="icon-button" disabled>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="M7 4v13m0 0-4-4m4 4 4-4M17 20V7m0 0-4 4m4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="vh">Swap direction</span>
+    </button>
+    <div class="field">
+      <label for="to">To</label>
+      <select id="to" name="to" disabled><option>Loading</option></select>
+    </div>
+    <button type="button" id="favourite" class="icon-button" aria-pressed="false" disabled>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <span class="vh">Favourite this route</span>
+    </button>
+  </form>
+  <ul class="chips" id="favourites" aria-label="Favourite routes" hidden></ul>
+</header>
+
+<aside id="notices" class="notices" aria-label="Notices"></aside>
+
+<main>
+  <section id="answer" class="answer" tabindex="-1" aria-labelledby="answer-title">
+    <h2 id="answer-title" class="vh">When to leave</h2>
+    <div id="answer-body">
+      <p class="kicker">Loading the schedule</p>
+    </div>
+    <p id="data-status" class="data-status"></p>
+  </section>
+  <p id="announce" class="vh" role="status" aria-live="polite"></p>
+
+  <section class="panel" aria-labelledby="trip-title">
+    <h2 id="trip-title">Your trip</h2>
+
+    <div class="control">
+      <label for="travel" id="travel-label">Travel time to the terminal <span class="unit">minutes</span></label>
+      <div class="stepper">
+        <button type="button" id="travel-less" aria-label="5 minutes less travel time">−5</button>
+        <input id="travel" type="number" inputmode="numeric" min="0" max="1440" step="1" autocomplete="off">
+        <button type="button" id="travel-more" aria-label="5 minutes more travel time">+5</button>
+      </div>
+      <p class="hint">Your own estimate. This app does not know where you are or what the traffic is doing.</p>
+      <ul class="chips" id="presets" aria-label="Saved travel times" hidden></ul>
+      <button type="button" class="link-button" id="preset-open">Save this travel time</button>
+      <form id="preset-form" class="preset-form" hidden>
+        <label for="preset-name">Name for this travel time, for example “from home”</label>
+        <div class="row">
+          <input id="preset-name" type="text" maxlength="24" autocomplete="off" required>
+          <button type="submit">Save</button>
+          <button type="button" id="preset-cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+    <fieldset class="control segmented">
+      <legend>Travelling as</legend>
+      <label><input type="radio" name="mode" value="vehicle"><span>Vehicle</span></label>
+      <label><input type="radio" name="mode" value="foot"><span>On foot</span></label>
+    </fieldset>
+
+    <div class="control check">
+      <label><input type="checkbox" id="booking"><span>I have a reservation</span></label>
+    </div>
+
+    <div class="control">
+      <label for="buffer">Buffer <span class="unit">minutes</span></label>
+      <div class="stepper">
+        <button type="button" id="buffer-less" aria-label="5 minutes less buffer">−5</button>
+        <input id="buffer" type="number" inputmode="numeric" min="0" max="240" step="1" autocomplete="off">
+        <button type="button" id="buffer-more" aria-label="5 minutes more buffer">+5</button>
+      </div>
+      <p class="hint">Slack for the line at the booth, parking, and being wrong about the drive.</p>
+    </div>
+
+    <details class="control" id="cutoff-details">
+      <summary>Check-in cutoff</summary>
+      <p id="cutoff-text"></p>
+      <label for="cutoff">Use my own cutoff <span class="unit">minutes before departure, blank for the one above</span></label>
+      <input id="cutoff" type="number" inputmode="numeric" min="0" max="240" step="1" autocomplete="off">
+    </details>
+  </section>
+
+  <section class="panel" aria-labelledby="sailings-title">
+    <h2 id="sailings-title">Sailings</h2>
+    <div class="days" role="group" aria-label="Day">
+      <button type="button" id="day-today" aria-pressed="true">Today</button>
+      <button type="button" id="day-tomorrow" aria-pressed="false">Tomorrow</button>
+      <div class="field">
+        <label for="date">Date</label>
+        <input id="date" type="date">
+      </div>
+    </div>
+    <p id="sailings-note" class="hint"></p>
+    <ol id="sailings" class="sailings"></ol>
+  </section>
+
+  <section class="panel prose" aria-labelledby="limits-title">
+    <h2 id="limits-title">What this cannot know</h2>
+    <p>This is the published schedule and nothing else. It knows nothing about delays, cancellations, sailing waits, or whether the boat is full. Assume the one you want is.</p>
+    <p>A reservation changes everything. With one, the cutoff is earlier and you have a place if you make it. Without one, making the cutoff gets you into the line-up. It does not get you onto the boat.</p>
+    <p>For what is happening right now, use BC Ferries’ own page: <a href="https://www.bcferries.com/current-conditions" rel="noopener noreferrer">current conditions at bcferries.com</a>.</p>
+    <p id="holiday-note" hidden>Holiday schedules are not in this data. The feed carries no date-specific exceptions, so a statutory holiday looks like any other day of the week here.</p>
+    <p>All times are Pacific time, as in Vancouver, whatever your device is set to.</p>
+  </section>
+
+  <section class="panel prose" aria-labelledby="data-title">
+    <h2 id="data-title">Where the times come from</h2>
+    <dl id="data-facts" class="facts"></dl>
+    <p id="attribution"></p>
+    <p>Check-in cutoffs are not in any feed. They were transcribed by hand from BC Ferries’ terminal pages for six terminals. The one in use, its page and the date it was read are under “Check-in cutoff” above. Everywhere else it is an assumption, and says so.</p>
+    <p><strong>Not affiliated with, endorsed by, or connected to BC Ferries.</strong> This is an unofficial tool built on a public schedule file. For anything that matters, check <a href="https://www.bcferries.com/" rel="noopener noreferrer">bcferries.com</a> before you get in the car.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="field inline">
+    <label for="theme">Appearance</label>
+    <select id="theme">
+      <option value="auto">Match the device</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </div>
+  <p>Your route, travel times and favourites are kept in this browser and nowhere else. No accounts, no analytics, no location.</p>
+  <p><a href="https://github.com/ACHultman/make-the-ferry" rel="noopener noreferrer">Source, the data pipeline, and the same thing as an MCP server</a>. <span id="app-version"></span></p>
+</footer>
+
+<noscript><p class="noscript">This page needs JavaScript to work out the times. Nothing is tracked.</p></noscript>
+</body>
+</html>

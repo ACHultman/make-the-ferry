@@ -1,0 +1,35 @@
+{
+  "name": "make-the-ferry-web",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The web app. Built from this directory and ../src, deployed to GitHub Pages. Not part of the npm package.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.sw.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "vitest run",
+    "build": "node tools/build-site.mjs",
+    "data": "node tools/run.mjs tools/build-data.ts",
+    "data:fixture": "node tools/run.mjs tools/build-data.ts --feed ../test/fixtures/feed-2026-11-26.zip --out site/data",
+    "data:live": "node tools/run.mjs tools/build-data.ts --fetch --out site/data",
+    "icons": "node tools/make-icons.mjs",
+    "serve": "node tools/serve.mjs site",
+    "e2e": "playwright test",
+    "check": "npm run typecheck && npm test && npm run build && npm run data:fixture && npm run e2e",
+    "test:zones": "for zone in Asia/Tokyo America/St_Johns Pacific/Auckland UTC; do echo \"TZ=$zone\"; TZ=$zone vitest run || exit 1; done",
+    "e2e:live": "playwright test -c playwright.live.config.ts",
+    "keep-data": "node tools/run.mjs tools/keep-data.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
