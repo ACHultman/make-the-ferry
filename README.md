@@ -136,7 +136,7 @@ All optional, all environment variables.
 ## Where the data comes from
 
 **The schedule** is the GTFS feed published for BC Ferries at
-`https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip`. Trillium is the agency's GTFS vendor, and the [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-690) lists the feed as official. It is one 75 kB zip that changes a few times a season.
+`https://data.trilliumtransit.com/gtfs/bcferries-bc-ca/bcferries-bc-ca.zip`. The feed names Trillium Solutions as its publisher and BC Ferries as the agency, and the [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/mdb-690) lists it as the official feed. It is one 75 kB zip that changes a few times a season.
 
 The feed does not state a licence. Its `feed_license` field is empty and I have not found terms for it anywhere else. I am treating it as what it appears to be, a file put at a public URL so that trip planners can read it, and behaving accordingly:
 
