@@ -68,7 +68,7 @@ describe("the mcp-pedant audit", () => {
   });
 
   it("gives every CI job a timeout", () => {
-    for (const file of ["ci.yml", "release.yml"]) {
+    for (const file of ["ci.yml", "release.yml", "site.yml"]) {
       const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
       const jobs = text.match(/^ {4}runs-on:/gm)?.length ?? 0;
       expect(jobs).toBeGreaterThan(0);

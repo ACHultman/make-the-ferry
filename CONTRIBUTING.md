@@ -16,6 +16,16 @@ npm run mcpb       # build the MCP Bundle and its server.json into build/. Publi
 npm run e2e:live   # the same end-to-end against the real feed. One download at most. Not run in CI.
 ```
 
+The web app lives in `web/` and has its own `package.json`. Run the root `npm install` first, because it imports `../src`.
+
+```sh
+cd web && npm install
+npm run check      # typecheck, unit and property tests, build, data from the recorded feed, Playwright in three browsers
+npm run serve      # the built site at http://localhost:4173/make-the-ferry/
+```
+
+Anything that changes what a sailing or a leave-by time is belongs in `src/schedule.ts` or `src/plan.ts`, where the server and the page both get it. `web/test/parity.test.ts` fails if they disagree.
+
 Tests are offline by construction. `test/no-network.ts` makes any stray network call fail. If a test needs the origin, script it with the fake in `test/source.test.ts`. There is no linter; `tsc` runs with every strict flag I could find.
 
 ## What is welcome
@@ -28,6 +38,7 @@ Tests are offline by construction. `test/no-network.ts` makes any stray network 
 ## What is not
 
 - Anything that reads bcferries.com, or an API that scrapes it. The README says why.
+- Analytics, a location prompt, a maps API, or any third-party request from the web app.
 - Live conditions, capacity, bookings, fares, or trip planning with connections. They are non-goals, not a backlog.
 - New dependencies without a strong reason. There are three at runtime.
 
@@ -35,7 +46,7 @@ Tests are offline by construction. `test/no-network.ts` makes any stray network 
 
 - The tool call, as JSON, and the `source` block from the answer. It has the feed version, which is usually the whole story.
 - What you expected, and where the operator publishes it.
-- `npx -y github:ACHultman/make-the-ferry#v0.1.1 --version`, your Node version and your OS.
+- `npx -y github:ACHultman/make-the-ferry#v0.2.0 --version`, your Node version and your OS.
 
 Security problems go through [SECURITY.md](SECURITY.md), not the issue tracker.
 

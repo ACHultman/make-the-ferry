@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/ACHultman/make-the-ferry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ACHultman/make-the-ferry/actions/workflows/ci.yml)
 
-An MCP server that answers two questions about BC ferries: when is the next sailing, and when do I have to leave the house to be on it.
+An MCP server and a small web app that answer two questions about BC ferries: when is the next sailing, and when do I have to leave the house to be on it.
+
+**The web app: [achultman.github.io/make-the-ferry](https://achultman.github.io/make-the-ferry/).** Open it on a phone and add it to the home screen. Same schedule and same arithmetic as the server. [How it works](#the-web-app) is below.
 
 <picture>
   <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset=".github/readme/hero-dark-narrow.svg">
@@ -11,7 +13,7 @@ An MCP server that answers two questions about BC ferries: when is the next sail
   <img src=".github/readme/hero-light.svg" width="836" alt="A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay returns the next four scheduled departures, 07:00, 09:00, 10:00 and 11:00, each with its arrival time, then notes that these are scheduled times only and names the feed version. Second, leave_by for the same crossing with a 40-minute drive and a booking: for the 07:00, leave by 05:40 and not before 05:20, and so on for the next two sailings, with the working shown: departure, minus 30 minutes cutoff, minus 40 minutes drive, minus 10 minutes buffer.">
 </picture>
 
-It reads the published schedule. It cannot tell you whether the 3:00 is full. (It is. It is always full.)
+Both read the published schedule. Neither can tell you whether the 3:00 is full. (It is. It is always full.)
 
 Not affiliated with, endorsed by, or connected to BC Ferries. This is an unofficial tool built on a public schedule file. For anything that matters, check [bcferries.com](https://www.bcferries.com/) before you get in the car.
 
@@ -22,7 +24,7 @@ Node 22 or later. CI runs 22, 24 and 26 on Linux, 24 on macOS and Windows. It is
 Claude Code:
 
 ```sh
-claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry#v0.1.1
+claude mcp add make-the-ferry -- npx -y github:ACHultman/make-the-ferry#v0.2.0
 ```
 
 Claude Desktop, in `claude_desktop_config.json`:
@@ -32,7 +34,7 @@ Claude Desktop, in `claude_desktop_config.json`:
   "mcpServers": {
     "make-the-ferry": {
       "command": "npx",
-      "args": ["-y", "github:ACHultman/make-the-ferry#v0.1.1"]
+      "args": ["-y", "github:ACHultman/make-the-ferry#v0.2.0"]
     }
   }
 }
@@ -51,6 +53,38 @@ npm 12 does not install from git unless told to. Add `--allow-git=root` after `-
 All three are read-only. Every answer carries the feed version it came from, when that copy was downloaded, when it was last confirmed current, and a list of what it does not know. Expected failures (a terminal name that matches three places, a date the schedule does not cover) come back as `isError` results with enough detail for the model to fix the call.
 
 Terminals are matched by name. "tsawwassen" is enough. "nanaimo" is three different terminals, so you get a question back instead of a guess.
+
+## The web app
+
+[achultman.github.io/make-the-ferry](https://achultman.github.io/make-the-ferry/) is the same question without an assistant in the way. Pick where you are sailing from and to, say how long it takes you to get to the terminal, and it shows the time to leave by, counting down. Vehicle or on foot, with or without a reservation, a buffer of your choosing, today, tomorrow or any date the schedule covers. It remembers your last route, your favourites and any travel-time presets ("from home: 40 min") in the browser's local storage and nowhere else.
+
+It is a static page on GitHub Pages. There is no server behind it, no account, no analytics, no location permission, no maps API and no request to anyone but GitHub Pages. A content security policy in the page holds it to that. It installs to a home screen and works offline after the first visit.
+
+The arithmetic is not a second implementation. The page bundles the same `findSailings`, `resolveCutoff` and `planLeave` the MCP server calls, and a test asks a real server and the web code the same questions about the same feed at the same instant and requires the same answers.
+
+### Where its schedule comes from
+
+Your browser never talks to BC Ferries or to the feed's host. A GitHub Actions workflow, [`site.yml`](.github/workflows/site.yml), does:
+
+1. Four times a day, and after every push to `main` that passes CI, it downloads the GTFS feed once, through the server's own downloader.
+2. It parses the feed with the server's parser and writes one small JSON file per route plus an index: 24 files, about 68 kB (19 kB gzipped) for the current feed.
+3. Before anything is published it reads those files back and compares them with the feed: every terminal pair, every day the feed covers and a week either side. The current feed is 92 pairs, 140 days and 143,935 sailings. One difference fails the build.
+4. It refuses a feed with fewer than half the routes, or less than half the schedule data, of what the site is serving. A truncated file looks like that.
+5. It deploys the app and the data together, then opens the deployed site in a browser and checks the times on the page against the data it just built.
+
+### When that goes wrong
+
+- **The feed is down, or fails a check.** The site keeps the schedule it already has, with its original build time. The workflow opens one issue labelled `data-pipeline`, or updates it if it is already open, and closes it on the first run that succeeds. Scheduled runs keep trying.
+- **The data gets old.** The page shows the feed's validity dates and when the data was built, next to the answer. If the data is more than 48 hours old, it says so in a box above the times and stops presenting them as the answer. If today is outside the feed's validity dates, it shows no times at all.
+- **You are offline.** You get the last schedule your browser downloaded, marked offline with its build time, and the same 48 hour rule.
+- **Your phone's clock is wrong.** If the clock is behind the time the data was built, the page says the clock looks wrong instead of counting down from it.
+- **A new version of the app.** The service worker caches the page and its code, never the schedule. A new version waits until you press Reload on the notice it shows. It does not swap code under a page you are reading.
+
+GitHub may delay or skip scheduled runs, and it disables schedules in a repository with no activity for 60 days. The 48 hour warning exists for those days.
+
+### Its limits
+
+Everything under [What it cannot know](#what-it-cannot-know) applies. It also has no idea where you are: the travel time is whatever you type. Times are shown in Pacific time whatever your phone is set to, and the page says so when your phone is set to something else. I have tested it in Chromium, Firefox and WebKit through Playwright, at phone and desktop sizes. I have not tested the install prompt on a physical iPhone or Android phone.
 
 ## What it looks like
 
@@ -132,9 +166,9 @@ The same answers come back as `structuredContent` with ISO 8601 timestamps (`202
 
 ## More on installing
 
-Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry#v0.1.1`, or clone, `npm install`, and point your client at `node dist/index.js`. `--version` prints the version and exits. `--help` lists the settings.
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/make-the-ferry#v0.2.0`, or clone, `npm install`, and point your client at `node dist/index.js`. `--version` prints the version and exits. `--help` lists the settings.
 
-**Pinning.** `#v0.1.1` is a tag, and it is what I would use. Without it you get whatever `main` is on the day npm's cache is cold. To pin a commit instead, use a short SHA (`#45aca0a051f6`). A full 40-character SHA fails under `npx` on npm 10 with "GitFetcher requires an Arborist constructor to pack a tarball". npm 11 and 12 accept it. Releases are listed in [CHANGELOG.md](CHANGELOG.md).
+**Pinning.** `#v0.2.0` is a tag, and it is what I would use. Without it you get whatever `main` is on the day npm's cache is cold. To pin a commit instead, use a short SHA (`#45aca0a051f6`). A full 40-character SHA fails under `npx` on npm 10 with "GitFetcher requires an Arborist constructor to pack a tarball". npm 11 and 12 accept it. Releases are listed in [CHANGELOG.md](CHANGELOG.md).
 
 **npm versions.** CI installs from git with npm 10, 11 and 12 on every commit, from an empty directory with an empty cache. npm 12 refuses git dependencies by default (`EALLOWGIT`). `--allow-git=root` is enough: it allows the package you named and nothing its dependencies ask for. With that flag npm 12 runs this package's `prepare` script, which is the TypeScript build, the same as npm 10 and 11 do.
 
@@ -161,11 +195,14 @@ The feed does not state a licence. Its `feed_license` field is empty and I have 
 
 - One download, kept on disk. After six hours the server asks the origin whether the file has changed (a conditional request, usually answered with a 304 and no body). In normal use that is a handful of tiny requests a day.
 - A 15 second timeout, three attempts at most, and a ten minute wait after a failed refresh before trying again. A download is abandoned at 25 MB.
-- A User-Agent that says what this is and where to find it: `make-the-ferry/0.1.1 (+https://github.com/ACHultman/make-the-ferry)`.
+- A User-Agent that says what this is and where to find it: `make-the-ferry/0.2.0 (+https://github.com/ACHultman/make-the-ferry)`.
 - If the origin is unreachable and there is a copy on disk, you get the copy, marked `stale`, with the reason.
-- The feed is not redistributed here, apart from a trimmed copy of eight routes in `test/fixtures` so the tests can run offline.
+- The web app's data build is one more reader of the same kind: one GET of the feed per run, four scheduled runs a day plus one per push to `main`, with the same User-Agent, timeout and retry limit. Browsers never contact the feed's host.
+- The zip itself is not redistributed here, apart from a trimmed copy of eight routes in `test/fixtures` so the tests can run offline. What the site does publish is derived from it: terminal names, route names and sailing times, as JSON, with the feed's version, validity dates and URL attached. The page names the feed, its publisher and the agency, and says that no licence is stated.
 
-If you publish this feed and would rather I did something differently, open an issue and I will.
+That last point is a judgement call, so here is what I checked on 24 December 2026. The feed's own `feed_license` is empty. The Mobility Database entry lists it as the official feed and gives no licence. Transitland's catalogue record for the feed marks derived products as allowed and attribution as not required, which is their reading, not the publisher's. Trillium's terms for the agencies it hosts say the data goes in a publicly searchable and accessible directory. The terms page on bcferries.com has a copyright line and nothing about schedule data. I found no statement that forbids republishing schedule times and none that grants it in so many words.
+
+If you publish this feed and would rather I did something differently, open an issue and I will. That includes taking the site's data down.
 
 **Check-in cutoffs** are not in any feed. BC Ferries publishes them per terminal, and they differ. I transcribed the ones below by hand from archived copies of the terminal pages, and `leave_by` reports the page and the date every time it uses one. For any other terminal it assumes 30 minutes with a booking and 10 without, says that it is assuming, and takes a `cutoff_minutes` override.
 
@@ -216,6 +253,19 @@ npm run smoke      # pack it, install the tarball somewhere clean, run a session
 npm run pedant     # audit the built server with mcp-pedant
 npm run e2e:live   # the same end-to-end against the real feed; one download at most
 ```
+
+The web app is a separate private package in `web/`, with its own lockfile, so none of its build tools reach the package `npx` installs. It imports the schedule code from `src/`.
+
+```sh
+cd web && npm install
+npm run build && npm run data:fixture   # the app, and schedule data from the recorded feed, into web/site
+npm run serve                           # http://localhost:4173/make-the-ferry/
+npm run check                           # typecheck, unit and property tests, build, then Playwright
+npm run test:zones                      # the unit tests again with the machine in Tokyo, St. John's, Auckland and UTC
+npm run e2e:live                        # Playwright against the deployed site and the real clock
+```
+
+The Playwright suite runs in Chromium, Firefox and WebKit at a phone and a desktop size. It covers the answer, offline, old and out-of-date data, a schedule that changes under an open page, the service worker's update flow, six device time zones, the days the clocks used to change, and an axe scan of each state in light and dark. The app is plain TypeScript and DOM calls, bundled with esbuild: about 56 kB of HTML, CSS and JavaScript, 20 kB gzipped.
 
 Unit tests run against a recorded, trimmed copy of the feed and a small invented one for the cases the real feed does not contain this season (a three-stop route, calendar exceptions, a by-request stop). `test/no-network.ts` makes any stray network call fail. `scripts/trim-feed.mjs` regenerates the fixture from a full feed.
 

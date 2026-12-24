@@ -17,6 +17,14 @@ It is a local process that an MCP client starts and talks to over stdio. It has 
 - **Feed contents reach the model.** Terminal and route names from the feed are returned as text. If the feed's publisher, or whoever you pointed `MAKE_THE_FERRY_FEED_URL` at, put instructions in a terminal name, your model will read them. The default feed is plain schedule data. I do not sanitise it beyond parsing it.
 - **Tool arguments are not trusted.** They are validated against the declared schemas, bounded in length, and used only to look things up in the parsed schedule.
 
+## The web app
+
+A static page on GitHub Pages. It has no backend, no accounts and no cookies. It keeps your last route, favourites and travel-time presets in `localStorage`, and a copy of the schedule in the Cache API, on your device only.
+
+- A content security policy in the page allows scripts, styles, images and requests from its own origin and nothing else. There are no inline scripts or styles. `frame-ancestors` cannot be set from a `<meta>` policy and GitHub Pages does not let me set headers, so the page can be framed.
+- Its schedule data is built in GitHub Actions from the same untrusted feed, through the same parser and limits as above. Names from the feed are put into the page as text, never as HTML.
+- The workflow that deploys the site has write access to Pages and to issues, and to nothing else.
+
 ## Not in scope
 
 - Wrong ferry times. That is a bug, and a public issue is the right place.
