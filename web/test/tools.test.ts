@@ -70,7 +70,7 @@ describe("build-data", () => {
     const result = spawnSync(process.execPath, ["tools/run.mjs", "tools/build-data.ts", "--fetch", "--out", join(dir, "unreachable")], {
       cwd: web,
       encoding: "utf8",
-      env: { ...process.env, MAKE_THE_FERRY_TEST_FEED_URL: "http://127.0.0.1:9/feed.zip" },
+      env: { ...process.env, MAKE_THE_FERRY_DATA_FEED_URL: "http://127.0.0.1:9/feed.zip" },
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/^Data build failed: Could not refresh the schedule feed: /);

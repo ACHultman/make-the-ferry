@@ -36,8 +36,9 @@ async function main(): Promise<void> {
 
   // The server's own downloader: its User-Agent, its timeout, three attempts,
   // the size cap. No cache directory, so this is one plain GET per build.
-  // MAKE_THE_FERRY_TEST_FEED_URL exists for one test, which points the download at a port nothing listens on.
-  const url = process.env["MAKE_THE_FERRY_TEST_FEED_URL"] ?? DEFAULT_FEED_URL;
+  // MAKE_THE_FERRY_DATA_FEED_URL is for rehearsing a failure: a test points it at a port nothing
+  // listens on, and site.yml takes one from a manual run. Unset or empty means the real feed.
+  const url = process.env["MAKE_THE_FERRY_DATA_FEED_URL"] || DEFAULT_FEED_URL;
   const source = new FeedSource(
     fetching ? { url, cacheDir: null, now: () => now } : { localPath: resolve(feedPath ?? ""), cacheDir: null, now: () => now },
   );

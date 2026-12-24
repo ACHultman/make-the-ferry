@@ -81,6 +81,8 @@ Your browser never talks to BC Ferries or to the feed's host. A GitHub Actions w
 - **Your phone's clock is wrong.** If the clock is behind the time the data was built, the page says the clock looks wrong instead of counting down from it.
 - **A new version of the app.** The service worker caches the page and its code, never the schedule. A new version waits until you press Reload on the notice it shows. It does not swap code under a page you are reading.
 
+The failure path can be rehearsed: run the Site workflow by hand with a `feed_url` that does not answer. The site keeps its data, the issue opens, and the next ordinary run closes it.
+
 GitHub may delay or skip scheduled runs, and it disables schedules in a repository with no activity for 60 days. The 48 hour warning exists for those days.
 
 ### Its limits
