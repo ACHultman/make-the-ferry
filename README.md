@@ -266,7 +266,7 @@ npm run test:zones                      # the unit tests again with the machine 
 npm run e2e:live                        # Playwright against the deployed site and the real clock
 ```
 
-The Playwright suite runs in Chromium, Firefox and WebKit at a phone and a desktop size. It covers the answer, offline, old and out-of-date data, a schedule that changes under an open page, the service worker's update flow, six device time zones, the days the clocks used to change, and an axe scan of each state in light and dark. The app is plain TypeScript and DOM calls, bundled with esbuild: about 59 kB of HTML, CSS and JavaScript, 21 kB gzipped.
+The Playwright suite runs in Chromium, Firefox and WebKit at a phone and a desktop size. It covers the answer, offline, old and out-of-date data, a schedule that changes under an open page, the service worker's update flow, six device time zones, the days the clocks used to change, and an axe scan of each state in light and dark. The app is plain TypeScript and DOM calls, bundled with esbuild: about 60 kB of HTML, CSS and JavaScript, 21 kB gzipped.
 
 Unit tests run against a recorded, trimmed copy of the feed and a small invented one for the cases the real feed does not contain this season (a three-stop route, calendar exceptions, a by-request stop). `test/no-network.ts` makes any stray network call fail. `scripts/trim-feed.mjs` regenerates the fixture from a full feed.
 

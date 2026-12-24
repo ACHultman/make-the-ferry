@@ -36,18 +36,48 @@ export function registerServiceWorker(hooks: UpdateHooks): UpdateHandle {
     location.reload();
   });
 
-  const offer = (worker: ServiceWorker | null): void => {
-    if (!worker || !container.controller) return;
+  /** Which shell a worker holds. Undefined if it does not answer. The worker from the first deployed build does not. */
+  const versionOf = (worker: ServiceWorker): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      const channel = new MessageChannel();
+      const done = (value: string | undefined): void => {
+        clearTimeout(timer);
+        channel.port1.close();
+        resolve(value);
+      };
+      const timer = setTimeout(() => done(undefined), 3000);
+      channel.port1.onmessage = (event) => done(typeof event.data === "string" ? event.data : undefined);
+      try {
+        worker.postMessage({ type: "VERSION" }, [channel.port2]);
+      } catch {
+        done(undefined);
+      }
+    });
+
+  // An update is a worker that is installed and waiting behind a different one
+  // that controls this page, holding a different shell. I saw Safari show the
+  // notice once on a first visit to the deployed site and could not make it do
+  // so again in 36 tries, so this checks every part of that sentence instead of
+  // trusting the order events arrive in.
+  let offered: ServiceWorker | undefined;
+  const offer = async (reg: ServiceWorkerRegistration): Promise<void> => {
+    const worker = reg.waiting;
+    const controller = container.controller;
+    if (!worker || worker === offered || worker.state !== "installed" || !controller || controller === worker) return;
+    const [waiting, current] = await Promise.all([versionOf(worker), versionOf(controller)]);
+    if (waiting !== undefined && waiting === current) return;
+    if (reg.waiting !== worker || worker.state !== "installed") return;
+    offered = worker;
     hooks.onReady(() => worker.postMessage({ type: "SKIP_WAITING" }));
   };
 
   const watch = (reg: ServiceWorkerRegistration): void => {
     registration = reg;
-    if (reg.waiting) offer(reg.waiting);
+    void offer(reg);
     reg.addEventListener("updatefound", () => {
       const installing = reg.installing;
       installing?.addEventListener("statechange", () => {
-        if (installing.state === "installed") offer(installing);
+        if (installing.state === "installed") void offer(reg);
       });
     });
   };
