@@ -42,6 +42,7 @@
     "e2e:live": "node scripts/e2e.mjs --live",
     "hero": "node scripts/render-hero.mjs",
     "smoke": "node scripts/smoke-packed.mjs",
+    "mcpb": "node scripts/build-mcpb.mjs",
     "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.1.0 --fail-on low -- node dist/index.js"
   },
   "dependencies": {

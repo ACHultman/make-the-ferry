@@ -47,6 +47,27 @@ describe("server.json", () => {
     expect(read("schemas/server.schema.json").$id).toBe(registry.$schema);
   });
 
+  it("points at the MCP Bundle the release workflow attaches for this version", () => {
+    expect(registry.packages).toEqual([
+      {
+        registryType: "mcpb",
+        identifier: `https://github.com/ACHultman/make-the-ferry/releases/download/v${pkg.version}/make-the-ferry-${pkg.version}.mcpb`,
+        version: pkg.version,
+        transport: { type: "stdio" },
+      },
+    ]);
+  });
+
+  it("is checked, with the bundle, by a release workflow that first holds the tag to package.json", () => {
+    const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+    expect(workflow).toMatch(/types: \[published\]/);
+    expect(workflow).toMatch(/test "\$want" = "\$TAG"/);
+    const order = ["test \"$want\"", "npm run check", "npm run mcpb", "validate:server-json -- build/server.json", "gh release upload"].map((step) => workflow.indexOf(step));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(workflow).not.toMatch(/npm publish|mcp-publisher/);
+  });
+
   it("would fail the check if it were not: the validator refuses a file the registry would", () => {
     const dir = mkdtempSync(join(tmpdir(), "make-the-ferry-test-"));
     try {

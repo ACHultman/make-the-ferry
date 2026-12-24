@@ -9,5 +9,15 @@
     "url": "https://github.com/ACHultman/make-the-ferry",
     "source": "github",
     "id": "1509770389"
-  }
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/ACHultman/make-the-ferry/releases/download/v0.1.0/make-the-ferry-0.1.0.mcpb",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
 }
