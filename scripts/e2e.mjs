@@ -39,6 +39,8 @@ const refused = [
   ["next_sailings", { from: "tsawwassen", date: "1999-01-01" }],
   ["leave_by", { from: "narnia", to: "swartz bay", drive_minutes: 10 }],
   ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: -5 }],
+  // A misspelled parameter. 0.1.0 ignored it and returned every terminal.
+  ["list_terminals", { qeury: "nanaimo" }],
 ];
 
 /** Every object schema in the tree, with where it is. */
@@ -51,73 +53,84 @@ function* objectSchemas(schema, path = "") {
 }
 
 const problems = [];
-const client = new Client({ name: "e2e", version: "0" });
-await client.connect(
-  new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL("../dist/index.js", import.meta.url))], env, stderr: "ignore" }),
-);
+// Both protocol eras. The SDK client defaults to the 2025 handshake, so the
+// 2026-07-28 session has to be asked for.
+const ERAS = [
+  [{ pin: "2026-07-28" }, "2026-07-28"],
+  ["legacy", "2025-11-25"],
+];
+for (const [mode, expected] of ERAS) {
+  const client = new Client({ name: "e2e", version: "0" }, { versionNegotiation: { mode } });
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL("../dist/index.js", import.meta.url))], env, stderr: "ignore" }),
+  );
 
-const server = client.getServerVersion();
-const { tools } = await client.listTools();
-console.log(`connected: ${server?.name} ${server?.version}, ${live ? "live feed" : "recorded feed"}`);
-console.log(`tools: ${tools.map((t) => t.name).join(", ")}\n`);
+  const server = client.getServerVersion();
+  const { tools } = await client.listTools();
+  const negotiated = client.getNegotiatedProtocolVersion();
+  console.log(`connected: ${server?.name} ${server?.version}, protocol ${negotiated}, ${live ? "live feed" : "recorded feed"}`);
+  if (negotiated !== expected) problems.push(`asked for ${expected}, negotiated ${negotiated}`);
+  console.log(`tools: ${tools.map((t) => t.name).join(", ")}\n`);
 
-const ajv = new Ajv2020({ allErrors: true, strict: true });
-const validators = new Map();
-for (const tool of tools) {
-  if (!tool.outputSchema) {
-    problems.push(`${tool.name}: declares no output schema`);
-    continue;
+  const ajv = new Ajv2020({ allErrors: true, strict: true });
+  const validators = new Map();
+  for (const tool of tools) {
+    if (!tool.outputSchema) {
+      problems.push(`${tool.name}: declares no output schema`);
+      continue;
+    }
+    validators.set(tool.name, ajv.compile(tool.outputSchema));
+    // A schema that tolerates undeclared fields proves nothing about the ones it got.
+    for (const [where, schema] of objectSchemas(tool.outputSchema)) {
+      if (schema.additionalProperties !== false) problems.push(`${tool.name}: output schema at ${where} allows undeclared properties`);
+      const optional = Object.keys(schema.properties ?? {}).filter((key) => !(schema.required ?? []).includes(key));
+      if (optional.length > 0) problems.push(`${tool.name}: output schema at ${where} leaves ${optional.join(", ")} optional`);
+    }
   }
-  validators.set(tool.name, ajv.compile(tool.outputSchema));
-  // A schema that tolerates undeclared fields proves nothing about the ones it got.
-  for (const [where, schema] of objectSchemas(tool.outputSchema)) {
-    if (schema.additionalProperties !== false) problems.push(`${tool.name}: output schema at ${where} allows undeclared properties`);
-    const optional = Object.keys(schema.properties ?? {}).filter((key) => !(schema.required ?? []).includes(key));
-    if (optional.length > 0) problems.push(`${tool.name}: output schema at ${where} leaves ${optional.join(", ")} optional`);
-  }
-}
 
-const show = (name, args, result) => {
-  console.log(`> ${name} ${JSON.stringify(args)}${result.isError ? "  [isError]" : ""}`);
-  if (verbose) console.log(`${result.content.map((c) => c.text).join("\n")}\n`);
-};
+  const show = (name, args, result) => {
+    console.log(`> ${name} ${JSON.stringify(args)}${result.isError ? "  [isError]" : ""}`);
+    if (verbose) console.log(`${result.content.map((c) => c.text).join("\n")}\n`);
+  };
 
-for (const [name, args] of valid) {
-  const result = await client.callTool({ name, arguments: args });
-  show(name, args, result);
-  const label = `${name} ${JSON.stringify(args)}`;
-  if (result.isError) {
-    problems.push(`${label}: refused: ${result.content[0]?.text}`);
-    continue;
-  }
-  if (!result.content?.some((c) => c.type === "text" && c.text.length > 0)) problems.push(`${label}: no text block`);
-  const validate = validators.get(name);
-  if (!result.structuredContent) problems.push(`${label}: no structuredContent`);
-  else if (validate && !validate(result.structuredContent)) {
-    for (const error of validate.errors ?? []) problems.push(`${label}: ${error.instancePath || "/"} ${error.message} ${JSON.stringify(error.params)}`);
-  }
-  if (!live && result.structuredContent && !String(result.structuredContent.source?.url).startsWith("file:///")) {
-    problems.push(`${label}: expected the recorded feed, got ${result.structuredContent.source?.url}`);
-  }
-}
-
-for (const [name, args] of refused) {
-  const label = `${name} ${JSON.stringify(args)}`;
-  try {
+  for (const [name, args] of valid) {
     const result = await client.callTool({ name, arguments: args });
     show(name, args, result);
-    if (!result.isError) problems.push(`${label}: should have been refused`);
-    else if (!result.content?.[0]?.text) problems.push(`${label}: refused with nothing to read`);
-    if (result.isError && result.structuredContent) problems.push(`${label}: a refusal carried structuredContent`);
-  } catch (error) {
-    problems.push(`${label}: protocol error instead of an isError result: ${error.message}`);
+    const label = `${name} ${JSON.stringify(args)}`;
+    if (result.isError) {
+      problems.push(`${label}: refused: ${result.content[0]?.text}`);
+      continue;
+    }
+    if (!result.content?.some((c) => c.type === "text" && c.text.length > 0)) problems.push(`${label}: no text block`);
+    const validate = validators.get(name);
+    if (!result.structuredContent) problems.push(`${label}: no structuredContent`);
+    else if (validate && !validate(result.structuredContent)) {
+      for (const error of validate.errors ?? []) problems.push(`${label}: ${error.instancePath || "/"} ${error.message} ${JSON.stringify(error.params)}`);
+    }
+    if (!live && result.structuredContent && !String(result.structuredContent.source?.url).startsWith("file:///")) {
+      problems.push(`${label}: expected the recorded feed, got ${result.structuredContent.source?.url}`);
+    }
   }
-}
 
-await client.close();
+  for (const [name, args] of refused) {
+    const label = `${name} ${JSON.stringify(args)}`;
+    try {
+      const result = await client.callTool({ name, arguments: args });
+      show(name, args, result);
+      if (!result.isError) problems.push(`${label}: should have been refused`);
+      else if (!result.content?.[0]?.text) problems.push(`${label}: refused with nothing to read`);
+      if (result.isError && result.structuredContent) problems.push(`${label}: a refusal carried structuredContent`);
+    } catch (error) {
+      problems.push(`${label}: protocol error instead of an isError result: ${error.message}`);
+    }
+  }
+  await client.close();
+  console.log("");
+}
 if (problems.length > 0) {
   console.error(`\n${problems.length} problem(s):`);
   for (const problem of problems) console.error(`  ${problem}`);
-  process.exit(1);
+  process.exitCode = 1;
+} else {
+  console.log(`ok: in each of ${ERAS.length} protocol eras, ${valid.length} valid calls matched their declared output schemas and ${refused.length} bad calls were refused politely`);
 }
-console.log(`\nok: ${valid.length} valid calls matched their declared output schemas, ${refused.length} bad calls were refused politely`);

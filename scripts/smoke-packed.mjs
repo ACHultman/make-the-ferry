@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 // Pack the project the way npm would publish it, install the tarball somewhere
-// clean, and check the installed binary runs: --version through the bin shim,
-// then an MCP initialize over stdio. Offline: the server reads the recorded
-// feed. In Node rather than bash so it also runs on Windows.
-import { execFileSync, spawnSync } from "node:child_process";
+// clean, and use what got installed: --version through the bin shim, then a
+// real session with the SDK client in both protocol eras. This is the test
+// that notices a file missing from "files" in package.json. Offline: the
+// server reads the recorded feed. In Node rather than bash so it also runs on
+// Windows.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const windows = process.platform === "win32";
@@ -25,19 +30,25 @@ try {
   const reported = run(windows ? `"${bin}"` : bin, ["--version"]).trim();
   if (reported !== version) throw new Error(`--version said ${JSON.stringify(reported)}, package.json says ${version}`);
 
-  const request = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "0" } } };
-  const child = spawnSync(process.execPath, [join(work, "node_modules", "make-the-ferry", "dist", "index.js")], {
-    input: `${JSON.stringify(request)}\n`,
-    encoding: "utf8",
-    timeout: 20_000,
-    env: { ...process.env, MAKE_THE_FERRY_FEED_PATH: join(root, "test", "fixtures", "feed-2026-11-26.zip") },
-  });
-  const reply = JSON.parse(child.stdout.split("\n")[0] || "null");
-  const info = reply?.result?.serverInfo;
-  if (info?.name !== "make-the-ferry" || info?.version !== version) {
-    throw new Error(`no serverInfo for ${version} in the reply: ${child.stdout || child.stderr}`);
+  const entry = join(work, "node_modules", "make-the-ferry", "dist", "index.js");
+  const env = { ...process.env, MAKE_THE_FERRY_FEED_PATH: join(root, "test", "fixtures", "feed-2026-11-26.zip") };
+  for (const [mode, expected] of [[{ pin: "2026-07-28" }, "2026-07-28"], ["legacy", "2025-11-25"]]) {
+    const client = new Client({ name: "smoke", version: "0" }, { versionNegotiation: { mode } });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [entry], env, stderr: "ignore" }));
+    try {
+      assert.equal(client.getNegotiatedProtocolVersion(), expected);
+      assert.deepEqual(client.getServerVersion(), { name: "make-the-ferry", version });
+      const found = await client.callTool({ name: "list_terminals", arguments: { query: "nanaimo" } });
+      assert.notEqual(found.isError, true, JSON.stringify(found.content));
+      assert.equal(found.structuredContent.terminals.length, 2);
+      const refused = await client.callTool({ name: "list_terminals", arguments: { qeury: "nanaimo" } });
+      assert.equal(refused.isError, true, "a misspelled parameter should be refused");
+      console.log(`ok: ${expected} session against the installed package`);
+    } finally {
+      await client.close();
+    }
   }
-  console.log(`ok: ${tarball} installs, reports ${reported}, and answers initialize`);
+  console.log(`ok: ${tarball} installs, reports ${reported}, and serves both protocol eras`);
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 3 });
 }
