@@ -3,7 +3,7 @@
  * built binary has to say the same thing when asked.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { USER_AGENT } from "../src/source.js";
@@ -34,7 +34,8 @@ describe("the version", () => {
   });
 });
 
-describe.skipIf(!existsSync(BIN))("the built binary", () => {
+// test/build.ts compiled it before any test ran. Nothing here skips.
+describe("the built binary", () => {
   const run = (...args: string[]) => execFileSync(process.execPath, [BIN, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
   it("prints its version and exits", () => {

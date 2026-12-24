@@ -1,35 +1,41 @@
 /**
  * The built binary, spoken to over real stdio, reading the recorded feed from
- * disk. No network: MAKE_THE_FERRY_FEED_PATH keeps the server off it, and the
- * child gets an unroutable proxy for good measure.
+ * disk. No network: MAKE_THE_FERRY_FEED_PATH keeps the server off it.
+ * test/build.ts has compiled dist/ before any of this runs, so nothing here
+ * skips itself when dist/ is missing.
  */
-import { existsSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FIXTURE_PATH } from "./helpers.js";
+import { ERAS, FIXTURE_PATH } from "./helpers.js";
 
 const BIN = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
-describe.skipIf(!existsSync(BIN))("the built server over stdio", () => {
+// The child gets the parent's environment: Windows will not start a process without most of it.
+const env = (extra: Record<string, string> = {}): Record<string, string> => ({
+  ...(process.env as Record<string, string>),
+  MAKE_THE_FERRY_FEED_PATH: FIXTURE_PATH,
+  TZ: "Asia/Tokyo",
+  ...extra,
+});
+
+describe.each(ERAS)("the built server over stdio, $era", ({ mode, negotiated }) => {
   let client: Client;
 
   beforeAll(async () => {
-    client = new Client({ name: "stdio-test", version: "0" });
-    await client.connect(
-      new StdioClientTransport({
-        command: process.execPath,
-        args: [BIN],
-        env: { PATH: process.env["PATH"] ?? "", MAKE_THE_FERRY_FEED_PATH: FIXTURE_PATH, TZ: "Asia/Tokyo" },
-        stderr: "ignore",
-      }),
-    );
+    client = new Client({ name: "stdio-test", version: "0" }, { versionNegotiation: { mode } });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BIN], env: env(), stderr: "ignore" }));
   });
-  afterAll(() => client?.close());
+  afterAll(() => client.close());
 
-  it("introduces itself", () => {
-    expect(client.getServerVersion()).toMatchObject({ name: "make-the-ferry", version: "0.1.0" });
+  it("negotiates the era it was asked for and introduces itself", () => {
+    expect(client.getNegotiatedProtocolVersion()).toBe(negotiated);
+    expect(client.getServerVersion()).toMatchObject({ name: "make-the-ferry", version });
   });
 
   it("lists its tools", async () => {
@@ -51,5 +57,33 @@ describe.skipIf(!existsSync(BIN))("the built server over stdio", () => {
   it("returns an isError result, not a protocol error, for a bad terminal", async () => {
     const result = await client.callTool({ name: "leave_by", arguments: { from: "narnia", to: "swartz bay", drive_minutes: 10 } });
     expect(result.isError).toBe(true);
+  });
+});
+
+describe("the process", () => {
+  it("writes only protocol messages to stdout, and exits when stdin closes", async () => {
+    const child = spawn(process.execPath, [BIN], { env: env(), stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+
+    const request = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "raw", version: "0" } },
+    };
+    child.stdin.write(`${JSON.stringify(request)}\n`);
+    await once(child.stdout, "data");
+    // Closing stdin is the transport's shutdown signal. No kill, no timeout.
+    child.stdin.end();
+    const [code] = (await once(child, "exit")) as [number | null];
+
+    expect(code).toBe(0);
+    const lines = stdout.split("\n").filter(Boolean);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const text of lines) expect(JSON.parse(text)).toMatchObject({ jsonrpc: "2.0" });
+    expect(stderr).toContain(`make-the-ferry ${version} on stdio`);
   });
 });

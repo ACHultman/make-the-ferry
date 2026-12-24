@@ -4,6 +4,17 @@ import { strToU8, zipSync } from "fflate";
 import { type Feed, parseFeed } from "../src/gtfs.js";
 import type { FeedSnapshot } from "../src/source.js";
 
+/**
+ * The two protocol eras a server has to serve today. The SDK client defaults
+ * to the 2025 handshake, so a test that does not ask for 2026-07-28 never
+ * sends a single request in it.
+ */
+export const ERAS = [
+  { era: "2026-07-28", mode: { pin: "2026-07-28" }, negotiated: "2026-07-28" },
+  { era: "the 2025 handshake", mode: "legacy", negotiated: "2025-11-25" },
+] as const;
+export type Era = (typeof ERAS)[number];
+
 export const FIXTURE_PATH = fileURLToPath(new URL("./fixtures/feed-2026-11-26.zip", import.meta.url));
 
 /** A trimmed recording of the real feed: eight routes, version 26-Nov-2026. */
