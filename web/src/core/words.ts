@@ -43,7 +43,7 @@ export function longDay(compact: string): string {
 /** The working, in the order the subtraction happens. */
 export function working(row: Row, rule: CutoffRule, travelMinutes: number, bufferMinutes: number): string {
   return (
-    `${formatClock(row.sailing.departure)} sailing, minus ${rule.closesMinutes} min check-in cutoff, ` +
+    `${formatClock(row.departure)} sailing, minus ${rule.closesMinutes} min check-in cutoff, ` +
     `minus ${travelMinutes} min travel, minus ${bufferMinutes} min buffer.`
   );
 }
@@ -55,15 +55,18 @@ export function working(row: Row, rule: CutoffRule, travelMinutes: number, buffe
  */
 export function cutoffSentence(rule: CutoffRule): string {
   const text = rule.text.replace("or pass cutoff_minutes.", "or set your own below.");
-  if (rule.basis === "terminal" && rule.asRead) return `${text} Read from BC Ferries’ terminal page on ${rule.asRead}. Not live.`;
+  if (rule.basis === "terminal" && rule.asRead) return `${text} Read from BC Ferries’ site on ${rule.asRead}. Not live.`;
   return text;
 }
 
 /** One sentence for a screen reader when the answer changes. */
-export function spoken(row: Row | undefined, now: Date): string {
+export function spoken(row: Row | undefined, now: Date, lead: number): string {
   if (!row) return "No sailing to aim for.";
   const today = localDateOf(now);
-  const sailing = clockOn(row.sailing.departure, today);
+  const sailing = clockOn(row.departure, today);
+  if (!row.confirmed) {
+    return `Not confirmed. The schedule file expects a ${sailing} sailing. Check it with BC Ferries. You need to leave ${formatDuration(lead)} before the sailing you confirm.`;
+  }
   if (row.verdict === "too_late") return `Too late for the ${sailing} sailing. You needed to leave by ${clockOn(row.by, today)}.`;
   if (row.verdict === "leave_now") return `Leave now for the ${sailing} sailing. Leave by ${clockOn(row.by, today)}.`;
   return `Leave by ${clockOn(row.by, today)} for the ${sailing} sailing. That is in ${formatDuration(row.leaveIn)}.`;

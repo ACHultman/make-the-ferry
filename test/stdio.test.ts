@@ -50,8 +50,8 @@ describe.each(ERAS)("the built server over stdio, $era", ({ mode, negotiated }) 
       arguments: { from: "tsawwassen", to: "swartz bay", date: "2027-01-07", after: "14:30", limit: 2 },
     });
     expect(result.isError).not.toBe(true);
-    const data = result.structuredContent as { sailings: { departs_at: string }[]; source: { url: string } };
-    expect(data.sailings.map((s) => s.departs_at)).toEqual(["2027-01-07T15:00:00-07:00", "2027-01-07T17:00:00-07:00"]);
+    const data = result.structuredContent as { expected_sailings: { departs_at: string }[]; source: { url: string } };
+    expect(data.expected_sailings.map((s) => s.departs_at)).toEqual(["2027-01-07T15:00:00-07:00", "2027-01-07T17:00:00-07:00"]);
     expect(data.source.url).toBe(pathToFileURL(FIXTURE_PATH).href);
   });
 

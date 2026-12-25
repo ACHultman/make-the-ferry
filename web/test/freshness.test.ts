@@ -111,7 +111,7 @@ describe("the cutoff, as the page states it", () => {
   it("cites the terminal page and the date it was read", () => {
     const rule = resolveCutoff({ fromName: "Vancouver (Tsawwassen)", toName: "Victoria (Swartz Bay)", mode: "vehicle", hasBooking: true });
     expect(cutoffSentence(rule)).toBe(
-      "Booking check-in for vehicles at Vancouver (Tsawwassen) opens 60 and closes 30 minutes before the scheduled departure. Read from BC Ferries’ terminal page on 2026-03-03. Not live.",
+      "Booking check-in for vehicles at Vancouver (Tsawwassen) opens 60 and closes 30 minutes before the scheduled departure. Read from BC Ferries’ site on 2026-12-24. Not live.",
     );
   });
   it("says when it is assuming, and points at the form instead of at an MCP parameter", () => {

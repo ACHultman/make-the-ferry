@@ -24,7 +24,7 @@ npm run check      # typecheck, unit and property tests, build, data from the re
 npm run serve      # the built site at http://localhost:4173/make-the-ferry/
 ```
 
-Anything that changes what a sailing or a leave-by time is belongs in `src/schedule.ts` or `src/plan.ts`, where the server and the page both get it. The holiday window and the words of its warning are in `src/holidays.ts` for the same reason. `web/test/parity.test.ts` fails if they disagree.
+Anything that changes what a sailing or a leave-by time is belongs in `src/schedule.ts` or `src/plan.ts`, where the server and the page both get it. The holiday rule and the words of its warning are in `src/holidays.ts` for the same reason, and what comparing the feed with BC Ferries' site found is in `src/accuracy.ts`. Neither the server nor the page gives a time to leave for a sailing nobody has confirmed. Do not add a way round that. `web/test/parity.test.ts` fails if they disagree.
 
 Tests are offline by construction. `test/no-network.ts` makes any stray network call fail. If a test needs the origin, script it with the fake in `test/source.test.ts`. There is no linter; `tsc` runs with every strict flag I could find.
 
@@ -46,7 +46,7 @@ Tests are offline by construction. `test/no-network.ts` makes any stray network 
 
 - The tool call, as JSON, and the `source` block from the answer. It has the feed version, which is usually the whole story.
 - What you expected, and where the operator publishes it.
-- `npx -y github:ACHultman/make-the-ferry#v0.2.1 --version`, your Node version and your OS. On npm 12, add `--allow-git=root` after `-y`: npm 12 refuses to install from git without it, and npm 10 and 11 ignore it.
+- `npx -y github:ACHultman/make-the-ferry#v0.3.0 --version`, your Node version and your OS. On npm 12, add `--allow-git=root` after `-y`: npm 12 refuses to install from git without it, and npm 10 and 11 ignore it.
 
 Security problems go through [SECURITY.md](SECURITY.md), not the issue tracker.
 

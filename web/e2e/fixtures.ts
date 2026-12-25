@@ -9,7 +9,7 @@ import { BASE, staticHandler } from "../tools/static-handler.mjs";
 
 const E2E = join(dirname(fileURLToPath(import.meta.url)), "..", ".e2e");
 
-/** 13:05 on Thursday 14 Janember 2026 in Vancouver. The recorded feed's "a" build is an hour and five minutes old. */
+/** 13:05 on Thursday 14 January 2027 in Vancouver. The recorded feed's "a" build is an hour and five minutes old. */
 export const THURSDAY_1305 = new Date("2027-01-14T20:05:00Z");
 
 export interface Site {
@@ -116,5 +116,19 @@ export async function axe(page: Page): Promise<void> {
 }
 
 export const big = (page: Page) => page.locator("#answer .big");
+
+/** The button that says the sailing on show was checked with BC Ferries. */
+export const confirm = (page: Page) => page.locator("#confirm");
+
+/**
+ * Expect a time to leave in the big type. The page shows none until the
+ * sailing it is about has been confirmed, so this presses the button first
+ * if the page is still asking.
+ */
+export async function leaveBy(page: Page, text: string | RegExp): Promise<void> {
+  await expect(page.locator("#answer .big, #answer .demoted, #confirm").first()).toBeVisible();
+  if (await confirm(page).isVisible()) await confirm(page).click();
+  await expect(big(page)).toHaveText(text);
+}
 export const kicker = (page: Page) => page.locator("#answer .kicker");
 export const sailings = (page: Page) => page.locator("#sailings .sailing");

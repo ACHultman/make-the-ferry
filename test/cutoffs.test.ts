@@ -8,8 +8,8 @@ const HSB = "Horseshoe Bay (Vancouver)";
 describe("check-in cutoffs", () => {
   it("uses the published figures for a major terminal", () => {
     const booked = resolveCutoff({ fromName: TSA, toName: SWB, mode: "vehicle", hasBooking: true });
-    expect(booked).toMatchObject({ closesMinutes: 30, opensMinutes: 60, basis: "terminal", asRead: "2026-03-03" });
-    expect(booked.sourceUrl).toMatch(/^https:\/\/www\.bcferries\.com\/.*TSA$/);
+    expect(booked).toMatchObject({ closesMinutes: 30, opensMinutes: 60, basis: "terminal", asRead: "2026-12-24" });
+    expect(booked.sourceUrl).toBe("https://www.bcferries.com/routes-fares/schedules/seasonal/TSA-SWB");
 
     expect(resolveCutoff({ fromName: TSA, toName: SWB, mode: "vehicle", hasBooking: false }).closesMinutes).toBe(5);
     expect(resolveCutoff({ fromName: TSA, toName: SWB, mode: "foot", hasBooking: false }).closesMinutes).toBe(10);
@@ -27,6 +27,28 @@ describe("check-in cutoffs", () => {
     expect(rule.notOffered).toMatch(/booked and paid in advance/);
     const booked = resolveCutoff({ fromName: HSB, toName: "Departure Bay (Nanaimo)", mode: "vehicle", hasBooking: true });
     expect(booked).toMatchObject({ closesMinutes: 30, opensMinutes: 120, notOffered: undefined });
+  });
+
+  it("uses the 90 minutes Port Hardy and Prince Rupert publish, not the 30 it used to assume", () => {
+    for (const [fromName, toName] of [
+      ["Port Hardy (Bear Cove)", "Prince Rupert"],
+      ["Prince Rupert", "Port Hardy (Bear Cove)"],
+    ] as const) {
+      const booked = resolveCutoff({ fromName, toName, mode: "vehicle", hasBooking: true });
+      expect(booked).toMatchObject({ closesMinutes: 90, opensMinutes: 120, basis: "terminal", asRead: "2026-12-24" });
+      expect(resolveCutoff({ fromName, toName, mode: "foot", hasBooking: true }).closesMinutes).toBe(90);
+      expect(resolveCutoff({ fromName, toName, mode: "vehicle", hasBooking: false }).closesMinutes).toBe(20);
+    }
+    // The figure was read for that sailing only. A leg to somewhere else is still an assumption.
+    expect(resolveCutoff({ fromName: "Port Hardy (Bear Cove)", toName: "McLoughlin Bay (Bella Bella)", mode: "vehicle", hasBooking: true }).basis).toBe("typical");
+  });
+
+  it("knows Bowen Island closes two minutes before, without a booking", () => {
+    const rule = resolveCutoff({ fromName: "Bowen Island (Snug Cove)", toName: HSB, mode: "vehicle", hasBooking: false });
+    expect(rule).toMatchObject({ closesMinutes: 2, basis: "terminal" });
+    expect(resolveCutoff({ fromName: "Bowen Island (Snug Cove)", toName: HSB, mode: "foot", hasBooking: false }).closesMinutes).toBe(2);
+    // The other way is Horseshoe Bay's rule.
+    expect(resolveCutoff({ fromName: HSB, toName: "Bowen Island (Snug Cove)", mode: "vehicle", hasBooking: false }).closesMinutes).toBe(10);
   });
 
   it("falls back to a labelled assumption where nothing is on file", () => {

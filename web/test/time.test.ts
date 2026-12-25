@@ -34,6 +34,7 @@ small-hours,27:00:00,27:00:00,C1,2,0,0`,
 ).feed;
 
 const ask = (over: Partial<Question> = {}): Question => ({
+  confirmed: [],
   fromId: "alder-bay",
   toId: "cedar-cove-north",
   date: undefined,
@@ -51,13 +52,13 @@ function day(at: string, over: Partial<Question> = {}) {
   if (result.kind !== "ok") throw new Error(result.kind);
   return result;
 }
-const departures = (rows: readonly { sailing: { departure: Date } }[]): string[] => rows.map((r) => r.sailing.departure.toISOString());
+const departures = (rows: readonly { departure: Date }[]): string[] => rows.map((r) => r.departure.toISOString());
 
 describe("the day the clocks went forward, Sunday 9 March 2025", () => {
   it("has the 15:00 at 15:00 Pacific Daylight Time, and leave-by 80 minutes before it", () => {
     const result = day("2025-03-09T00:00:00-08:00");
-    const afternoon = result.rows.find((r) => formatClock(r.sailing.departure) === "15:00")!;
-    expect(afternoon.sailing.departure.toISOString()).toBe("2025-03-09T22:00:00.000Z");
+    const afternoon = result.rows.find((r) => formatClock(r.departure) === "15:00")!;
+    expect(afternoon.departure.toISOString()).toBe("2025-03-09T22:00:00.000Z");
     expect(afternoon.by.toISOString()).toBe("2025-03-09T20:40:00.000Z");
     expect(formatClock(afternoon.by)).toBe("13:40");
     expect(afternoon.earliest?.toISOString()).toBe("2025-03-09T20:20:00.000Z");
@@ -71,28 +72,28 @@ describe("the day the clocks went forward, Sunday 9 March 2025", () => {
       "2025-03-09T10:30:00.000Z", // Saturday's 26:30. 02:30 did not exist; it reads 03:30 PDT
       "2025-03-09T22:00:00.000Z", // 15:00 PDT. No 07:00: that one is weekdays only
     ]);
-    expect(result.rows.map((r) => formatClock(r.sailing.departure))).toEqual(["01:30", "03:30", "15:00"]);
+    expect(result.rows.map((r) => formatClock(r.departure))).toEqual(["01:30", "03:30", "15:00"]);
   });
 
   it("counts down across the missing hour in real minutes", () => {
     // 01:50 PST. The 03:30 PDT sailing is 40 real minutes away, not 100.
     const result = day("2025-03-09T01:50:00-08:00", { travelMinutes: 0, bufferMinutes: 0, cutoffMinutes: 0 });
-    expect(result.headline?.sailing.departure.toISOString()).toBe("2025-03-09T10:30:00.000Z");
+    expect(result.headline?.departure.toISOString()).toBe("2025-03-09T10:30:00.000Z");
     expect(result.headline?.leaveIn).toBe(40);
   });
 
   it("answers for tomorrow, asked the evening before", () => {
     const result = day("2025-03-08T23:30:00-08:00", { date: parseDate("2025-03-09") });
     expect(result.isToday).toBe(false);
-    expect(result.rows.map((r) => formatClock(r.sailing.departure))).toEqual(["01:30", "03:30", "15:00"]);
+    expect(result.rows.map((r) => formatClock(r.departure))).toEqual(["01:30", "03:30", "15:00"]);
   });
 });
 
 describe("the day the clocks went back, Sunday 2 November 2025", () => {
   it("has the 15:00 at 15:00 Pacific Standard Time", () => {
     const result = day("2025-11-02T00:00:00-07:00");
-    const afternoon = result.rows.find((r) => formatClock(r.sailing.departure) === "15:00")!;
-    expect(afternoon.sailing.departure.toISOString()).toBe("2025-11-02T23:00:00.000Z");
+    const afternoon = result.rows.find((r) => formatClock(r.departure) === "15:00")!;
+    expect(afternoon.departure.toISOString()).toBe("2025-11-02T23:00:00.000Z");
     expect(afternoon.by.toISOString()).toBe("2025-11-02T21:40:00.000Z");
   });
 
@@ -109,17 +110,17 @@ describe("the day the clocks went back, Sunday 2 November 2025", () => {
   it("tells the two 01:30s apart by the instant, not by the reading", () => {
     const first = day("2025-11-02T01:31:00-07:00", { travelMinutes: 0, bufferMinutes: 0, cutoffMinutes: 0 });
     // One minute after the first 01:30 left. The next is the second 01:30, 59 minutes on.
-    expect(first.headline?.sailing.departure.toISOString()).toBe("2025-11-02T09:30:00.000Z");
+    expect(first.headline?.departure.toISOString()).toBe("2025-11-02T09:30:00.000Z");
     expect(first.headline?.leaveIn).toBe(59);
     const second = day("2025-11-02T01:31:00-08:00", { travelMinutes: 0, bufferMinutes: 0, cutoffMinutes: 0 });
-    expect(second.headline?.sailing.departure.toISOString()).toBe("2025-11-02T23:00:00.000Z");
+    expect(second.headline?.departure.toISOString()).toBe("2025-11-02T23:00:00.000Z");
   });
 });
 
 describe("after British Columbia stopped changing its clocks", () => {
   it("went forward one last time on 8 March 2026", () => {
     const result = day("2026-03-08T00:00:00-08:00");
-    expect(result.rows.find((r) => formatClock(r.sailing.departure) === "15:00")!.sailing.departure.toISOString()).toBe("2026-03-08T22:00:00.000Z");
+    expect(result.rows.find((r) => formatClock(r.departure) === "15:00")!.departure.toISOString()).toBe("2026-03-08T22:00:00.000Z");
   });
 
   it.each([
@@ -130,9 +131,9 @@ describe("after British Columbia stopped changing its clocks", () => {
   ])("keeps the 15:00 at 22:00 UTC on %s, %s", (date) => {
     const result = day(`${date}T00:00:00-07:00`);
     expect(formatDate(result.date)).toBe(date);
-    expect(result.rows.find((r) => formatClock(r.sailing.departure) === "15:00")!.sailing.departure.toISOString()).toBe(`${date}T22:00:00.000Z`);
+    expect(result.rows.find((r) => formatClock(r.departure) === "15:00")!.departure.toISOString()).toBe(`${date}T22:00:00.000Z`);
     // A 24-hour day: Saturday-stamped small-hours sailings at 01:30 and 02:30, both real.
-    expect(result.rows.slice(0, 2).map((r) => formatClock(r.sailing.departure))).toEqual(["01:30", "02:30"]);
+    expect(result.rows.slice(0, 2).map((r) => formatClock(r.departure))).toEqual(["01:30", "02:30"]);
   });
 });
 
@@ -143,14 +144,14 @@ describe("today is today in Vancouver", () => {
     expect(result.isToday).toBe(true);
     // Thursday's sailings are gone. The next one is the 01:30 stamped 25:30 on Thursday's schedule.
     expect(result.rows).toHaveLength(0);
-    expect(result.headline?.sailing.departure.toISOString()).toBe("2026-12-25T08:30:00.000Z");
-    expect(clockOn(result.headline!.sailing.departure, localDateOf(new Date("2026-12-25T06:30:00Z")))).toBe("01:30 tomorrow");
+    expect(result.headline?.departure.toISOString()).toBe("2026-12-25T08:30:00.000Z");
+    expect(clockOn(result.headline!.departure, localDateOf(new Date("2026-12-25T06:30:00Z")))).toBe("01:30 tomorrow");
   });
 
   it("at 00:10 Pacific on the 25th, when Honolulu is still on the 24th", () => {
     const result = day("2026-12-25T07:10:00Z");
     expect(formatDate(result.date)).toBe("2026-12-25");
-    expect(result.rows.map((r) => formatClock(r.sailing.departure))).toEqual(["01:30", "02:30", "07:00", "15:00"]);
+    expect(result.rows.map((r) => formatClock(r.departure))).toEqual(["01:30", "02:30", "07:00", "15:00"]);
   });
 });
 

@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Make the Ferry: when to leave for a BC ferry (unofficial)</title>
-<meta name="description" content="When do I have to leave to make the ferry? Worked back from the published BC ferry schedule, your travel time and the check-in cutoff. Unofficial. Schedules only.">
+<meta name="description" content="When do I have to leave to make the ferry? Worked back from a sailing you have checked with BC Ferries, your travel time and the check-in cutoff. Unofficial. Its own sailing times are expected, not confirmed.">
 <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#12110f" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -25,6 +25,7 @@
 
 <header class="top">
   <h1>Make the Ferry <span class="unofficial">unofficial</span></h1>
+  <p class="standing" id="standing">Sailing times here are expected, not confirmed. <a href="#accuracy-title">Why, and what to do</a>.</p>
   <form class="route" id="route" aria-label="Route">
     <div class="field">
       <label for="from">From</label>
@@ -123,12 +124,20 @@
     <ol id="sailings" class="sailings"></ol>
   </section>
 
+  <section class="panel prose" aria-labelledby="accuracy-title">
+    <h2 id="accuracy-title" tabindex="-1">How far to trust the sailing times</h2>
+    <p><strong>Not far enough to leave the house on.</strong> The times come from a schedule file that a third party publishes for BC Ferries. On 24 December 2026 I read BC Ferries’ own schedule pages for twelve routes and compared them, day by day, with that file.</p>
+    <p>Two routes were the same every day. Five were wrong only on public holidays. Five were wrong on ordinary days too, and one of those is Tsawwassen to Swartz Bay, which was wrong on 119 of the 180 days I compared. The file listed sailings that did not run and left out ones that did.</p>
+    <p>So this page does one thing it can do honestly: arithmetic. It shows what the file expects, sends you to BC Ferries’ page for the route, and works out when to leave once you say you have checked the sailing there. If BC Ferries shows a time the file does not have, type that time in.</p>
+    <p>The comparison is a dated record, not a live check. When the schedule file changes, or after 31 March 2027, the page stops quoting it and says nobody has checked. <a href="https://github.com/ACHultman/make-the-ferry/blob/main/docs/accuracy.md" rel="noopener noreferrer">The whole comparison, route by route</a>.</p>
+  </section>
+
   <section class="panel prose" aria-labelledby="limits-title">
     <h2 id="limits-title">What this cannot know</h2>
-    <p>This is the published schedule and nothing else. It knows nothing about delays, cancellations, sailing waits, or whether the boat is full. Assume the one you want is.</p>
+    <p>It knows nothing about delays, cancellations, sailing waits, or whether the boat is full. Assume the one you want is.</p>
     <p>A reservation changes everything. With one, the cutoff is earlier and you have a place if you make it. Without one, making the cutoff gets you into the line-up. It does not get you onto the boat.</p>
     <p>For what is happening right now, use BC Ferries’ own page: <a href="https://www.bcferries.com/current-conditions" rel="noopener noreferrer">current conditions at bcferries.com</a>.</p>
-    <p id="holiday-note" hidden>Holiday schedules are not in this data. The feed carries no date-specific exceptions, so a statutory holiday looks like any other day of the week here. On 24 December 2026 it listed an 18:00 from Tsawwassen that BC Ferries’ own page did not. Near a holiday this page warns you and you should read <a href="https://www.bcferries.com/routes-fares/schedules" rel="noopener noreferrer">the schedule at bcferries.com</a> instead.</p>
+    <p>Public holidays are where the schedule file is worst. On Christmas Day 2026 it was wrong on nine of the twelve routes I compared. The page warns you on a public holiday, and inside the holiday timetables BC Ferries had published when I looked.</p>
     <p>All times are Pacific time, as in Vancouver, whatever your device is set to.</p>
   </section>
 
@@ -136,7 +145,7 @@
     <h2 id="data-title">Where the times come from</h2>
     <dl id="data-facts" class="facts"></dl>
     <p id="attribution"></p>
-    <p>Check-in cutoffs are not in any feed. They were transcribed by hand from BC Ferries’ terminal pages for six terminals. The one in use, its page and the date it was read are under “Check-in cutoff” above. Everywhere else it is an assumption, and says so.</p>
+    <p>Check-in cutoffs are not in any feed. They were transcribed by hand from BC Ferries’ site for nine terminals, last on 24 December 2026. The one in use, its page and the date it was read are under “Check-in cutoff” above. Everywhere else it is an assumption, and says so.</p>
     <p><strong>Not affiliated with, endorsed by, or connected to BC Ferries.</strong> This is an unofficial tool built on a public schedule file. For anything that matters, check <a href="https://www.bcferries.com/" rel="noopener noreferrer">bcferries.com</a> before you get in the car.</p>
   </section>
 </main>
@@ -150,7 +159,7 @@
       <option value="dark">Dark</option>
     </select>
   </div>
-  <p>Your route, travel times and favourites are kept in this browser and nowhere else. No accounts, no analytics, no location.</p>
+  <p>Your route, travel times, favourites and the sailings you have confirmed are kept in this browser and nowhere else. No accounts, no analytics, no location.</p>
   <p><a href="https://github.com/ACHultman/make-the-ferry" rel="noopener noreferrer">Source, the data pipeline, and the same thing as an MCP server</a>. <span id="app-version"></span></p>
 </footer>
 

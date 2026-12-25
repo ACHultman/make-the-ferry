@@ -49,14 +49,14 @@ const body = (lines) => lines.map((line) => styled(line));
 const sailings = find('next_sailings {"from":"tsawwassen","to":"swartz bay"');
 const leave = find('leave_by {"from":"tsawwassen","to":"swartz bay","drive_minutes":40');
 // Both answers end with the same paragraph of caveats and the source. Show it once.
-const footer = leave.body.findIndex((line) => line.startsWith("Scheduled times only."));
+const footer = leave.body.findIndex((line) => line.startsWith("Times from the schedule file are expected"));
 if (footer === -1 || !sailings.body.includes(leave.body[footer])) throw new Error("the two answers no longer end the same way");
 
 const ok = await writeHero({
   dir: fileURLToPath(new URL("../.github/readme", import.meta.url)),
   title: "make-the-ferry",
   label:
-    "A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay: the next four scheduled departures with arrival times, then what the schedule does not know and which feed version it came from. Second, leave_by for the same crossing with a 40-minute drive and a booking: for each sailing, the time to leave the house and the earliest time worth leaving, with the working shown.",
+    "A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay: a line saying the times are not confirmed, with the address of BC Ferries' page for the route, what comparing the schedule file with that page found, and then the sailings the file expects. Second, leave_by for the same crossing with a 40-minute drive and a booking: no time to leave, how long before the departure to leave, what the file expects, and how to ask again once the person has checked the sailing with BC Ferries.",
   build: () => [call(sailings), ...body(sailings.body), BLANK, call(leave), ...body(leave.body.slice(0, footer - 1)), ELLIPSIS],
 });
 process.exit(ok ? 0 : 1);

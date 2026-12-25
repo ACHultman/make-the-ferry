@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="469" height="1066" viewBox="0 0 469 1066" role="img" aria-label="A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay: the next four scheduled departures with arrival times, then what the schedule does not know and which feed version it came from. Second, leave_by for the same crossing with a 40-minute drive and a booking: for each sailing, the time to leave the house and the earliest time worth leaving, with the working shown.">
-<title>A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay: the next four scheduled departures with arrival times, then what the schedule does not know and which feed version it came from. Second, leave_by for the same crossing with a 40-minute drive and a booking: for each sailing, the time to leave the house and the earliest time worth leaving, with the working shown.</title>
-<rect x="0.5" y="0.5" width="468" height="1065" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="469" height="1746" viewBox="0 0 469 1746" role="img" aria-label="A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay: a line saying the times are not confirmed, with the address of BC Ferries' page for the route, what comparing the schedule file with that page found, and then the sailings the file expects. Second, leave_by for the same crossing with a 40-minute drive and a booking: no time to leave, how long before the departure to leave, what the file expects, and how to ask again once the person has checked the sailing with BC Ferries.">
+<title>A session with the make-the-ferry MCP server. First, next_sailings from Tsawwassen to Swartz Bay: a line saying the times are not confirmed, with the address of BC Ferries' page for the route, what comparing the schedule file with that page found, and then the sailings the file expects. Second, leave_by for the same crossing with a 40-minute drive and a booking: no time to leave, how long before the departure to leave, what the file expects, and how to ask again once the person has checked the sailing with BC Ferries.</title>
+<rect x="0.5" y="0.5" width="468" height="1745" rx="8" fill="#0d1117" stroke="#3d444d"/>
 <path d="M1 34V8.5a7.5 7.5 0 0 1 7.5-7.5h452a7.5 7.5 0 0 1 7.5 7.5V34z" fill="#151b23"/>
 <path d="M1 34.5h467" stroke="#3d444d"/>
 <circle cx="20" cy="17.5" r="5" fill="#3d444d"/><circle cx="38" cy="17.5" r="5" fill="#3d444d"/><circle cx="56" cy="17.5" r="5" fill="#3d444d"/>
@@ -9,45 +9,75 @@
 <text x="16" y="64" fill="#9198a1">&gt;</text><text x="31.6" y="64" textLength="101.4" font-weight="bold">next_sailings</text><text x="140.8" y="64" textLength="304.2" fill="#9198a1">{"from":"tsawwassen","to":"swartz bay",</text>
 <text x="31.6" y="84" textLength="78" fill="#9198a1">"limit":4}</text>
 <text x="16" y="104" textLength="413.4">Vancouver (Tsawwassen) to Victoria (Swartz Bay), from</text>
-<text x="16" y="124" textLength="124.8">Thu 24 Dec 15:40</text>
-<text x="16" y="164" textLength="405.6">Holiday week: these may not be the real times. It is</text>
-<text x="16" y="184" textLength="436.8">close to Christmas Day. BC Ferries changes its timetable</text>
-<text x="16" y="204" textLength="413.4">around holidays and the schedule file I read does not</text>
-<text x="16" y="224" textLength="413.4">carry those changes, so these are the ordinary weekly</text>
-<text x="16" y="244" textLength="413.4">times. Sailings can be added, moved or missing. Check</text>
-<text x="16" y="264" textLength="413.4">the day's schedule at bcferries.com before you leave.</text>
-<text x="16" y="304" textLength="257.4">17:00, arrives 18:35 (1 h 35 min)</text>
-<text x="16" y="324" textLength="257.4">18:00, arrives 19:35 (1 h 35 min)</text>
-<text x="16" y="344" textLength="257.4">19:00, arrives 20:35 (1 h 35 min)</text>
-<text x="16" y="364" textLength="257.4">21:00, arrives 22:35 (1 h 35 min)</text>
-<text x="16" y="404" textLength="421.2">Scheduled times only. No delays, cancellations, or how</text>
-<text x="16" y="424" textLength="140.4">full a sailing is.</text>
-<text x="16" y="444" textLength="421.2">This feed version carries no date-specific exceptions,</text>
-<text x="16" y="464" textLength="257.4">so holiday changes will not show.</text>
-<text x="16" y="484" textLength="405.6">Source: BC Ferries GTFS schedule feed, version "UTC:</text>
-<text x="16" y="504" textLength="327.6">26-Nov-2026 18:27", last checked just now.</text>
-<text x="16" y="544" fill="#9198a1">&gt;</text><text x="31.6" y="544" textLength="62.4" font-weight="bold">leave_by</text><text x="101.8" y="544" textLength="304.2" fill="#9198a1">{"from":"tsawwassen","to":"swartz bay",</text>
-<text x="31.6" y="564" textLength="296.4" fill="#9198a1">"drive_minutes":40,"has_booking":true}</text>
-<text x="16" y="584" textLength="436.8">Vancouver (Tsawwassen) to Victoria (Swartz Bay), driving</text>
-<text x="16" y="604" textLength="148.2">on, with a booking.</text>
-<text x="16" y="644" textLength="405.6">Holiday week: these may not be the real times. It is</text>
-<text x="16" y="664" textLength="436.8">close to Christmas Day. BC Ferries changes its timetable</text>
-<text x="16" y="684" textLength="413.4">around holidays and the schedule file I read does not</text>
-<text x="16" y="704" textLength="413.4">carry those changes, so these are the ordinary weekly</text>
-<text x="16" y="724" textLength="413.4">times. Sailings can be added, moved or missing. Check</text>
-<text x="16" y="744" textLength="413.4">the day's schedule at bcferries.com before you leave.</text>
-<text x="16" y="784" textLength="405.6">17:00: too late. You needed to leave by 15:40, 1 min</text>
-<text x="16" y="804" textLength="31.2">ago.</text>
-<text x="16" y="824" textLength="405.6">18:00: leave by 16:40. That is in 59 min. Not before</text>
-<text x="16" y="844" textLength="335.4">16:20, or you arrive before check-in opens.</text>
-<text x="16" y="864" textLength="436.8">19:00: leave by 17:40. That is in 1 h 59 min. Not before</text>
-<text x="16" y="884" textLength="335.4">17:20, or you arrive before check-in opens.</text>
-<text x="16" y="924" textLength="413.4">Working: departure, minus 30 min cutoff, minus 40 min</text>
-<text x="16" y="944" textLength="210.6">drive, minus 10 min buffer.</text>
-<text x="16" y="964" textLength="429">Booking check-in for vehicles at Vancouver (Tsawwassen)</text>
-<text x="16" y="984" textLength="397.8">opens 60 and closes 30 minutes before the scheduled</text>
-<text x="16" y="1004" textLength="351">departure. (Operator's terminal page, as read</text>
-<text x="16" y="1024" textLength="171.6">2026-03-03. Not live.)</text>
-<text x="16" y="1044" textLength="23.4" fill="#9198a1">...</text>
+<text x="16" y="124" textLength="124.8">Thu 24 Dec 17:19</text>
+<text x="16" y="164" textLength="390">Not confirmed. These times come from a third-party</text>
+<text x="16" y="184" textLength="382.2">schedule file, not from BC Ferries. Check with BC</text>
+<text x="16" y="204" textLength="226.2">Ferries before anyone leaves:</text>
+<text x="16" y="224" textLength="436.8">https://www.bcferries.com/routes-fares/schedules/seasona</text>
+<text x="16" y="244" textLength="70.2">l/TSA-SWB</text>
+<text x="16" y="264" textLength="351">This route: Compared with BC Ferries' site on</text>
+<text x="16" y="284" textLength="405.6">2026-12-24. Wrong on 119 of the 180 days I compared,</text>
+<text x="16" y="304" textLength="421.2">ordinary weeks included. It lists sailings that do not</text>
+<text x="16" y="324" textLength="249.6">run and leaves out ones that do.</text>
+<text x="16" y="364" textLength="429">Public holiday: this list is probably wrong. Fri 25 Dec</text>
+<text x="16" y="384" textLength="413.4">is Christmas Day. On Christmas Day and New Year's Day</text>
+<text x="16" y="404" textLength="436.8">the schedule file I read was wrong on 9 of the 12 routes</text>
+<text x="16" y="424" textLength="429">I compared: it listed sailings that did not run. Use BC</text>
+<text x="16" y="444" textLength="280.8">Ferries' own schedule for this date.</text>
+<text x="16" y="484" textLength="327.6">18:00 expected, arrives 19:35 (1 h 35 min)</text>
+<text x="16" y="504" textLength="327.6">19:00 expected, arrives 20:35 (1 h 35 min)</text>
+<text x="16" y="524" textLength="327.6">21:00 expected, arrives 22:35 (1 h 35 min)</text>
+<text x="16" y="544" textLength="85.8">Fri 25 Dec:</text>
+<text x="16" y="564" textLength="327.6">07:00 expected, arrives 08:35 (1 h 35 min)</text>
+<text x="16" y="604" textLength="358.8">Times from the schedule file are expected, not</text>
+<text x="16" y="624" textLength="421.2">confirmed. When I compared it with BC Ferries' site on</text>
+<text x="16" y="644" textLength="436.8">24 December 2026 it was wrong about the busiest route on</text>
+<text x="16" y="664" textLength="78">most days.</text>
+<text x="16" y="684" textLength="421.2">Scheduled times only. No delays, cancellations, or how</text>
+<text x="16" y="704" textLength="140.4">full a sailing is.</text>
+<text x="16" y="724" textLength="421.2">This feed version carries no date-specific exceptions,</text>
+<text x="16" y="744" textLength="257.4">so holiday changes will not show.</text>
+<text x="16" y="764" textLength="405.6">Source: BC Ferries GTFS schedule feed, version "UTC:</text>
+<text x="16" y="784" textLength="327.6">26-Nov-2026 18:27", last checked just now.</text>
+<text x="16" y="824" fill="#9198a1">&gt;</text><text x="31.6" y="824" textLength="62.4" font-weight="bold">leave_by</text><text x="101.8" y="824" textLength="304.2" fill="#9198a1">{"from":"tsawwassen","to":"swartz bay",</text>
+<text x="31.6" y="844" textLength="296.4" fill="#9198a1">"drive_minutes":40,"has_booking":true}</text>
+<text x="16" y="864" textLength="436.8">Vancouver (Tsawwassen) to Victoria (Swartz Bay), driving</text>
+<text x="16" y="884" textLength="148.2">on, with a booking.</text>
+<text x="16" y="924" textLength="390">Not confirmed. These times come from a third-party</text>
+<text x="16" y="944" textLength="382.2">schedule file, not from BC Ferries. Check with BC</text>
+<text x="16" y="964" textLength="226.2">Ferries before anyone leaves:</text>
+<text x="16" y="984" textLength="436.8">https://www.bcferries.com/routes-fares/schedules/seasona</text>
+<text x="16" y="1004" textLength="70.2">l/TSA-SWB</text>
+<text x="16" y="1024" textLength="351">This route: Compared with BC Ferries' site on</text>
+<text x="16" y="1044" textLength="405.6">2026-12-24. Wrong on 119 of the 180 days I compared,</text>
+<text x="16" y="1064" textLength="421.2">ordinary weeks included. It lists sailings that do not</text>
+<text x="16" y="1084" textLength="249.6">run and leaves out ones that do.</text>
+<text x="16" y="1124" textLength="390">Holiday timetable: this list is probably wrong. BC</text>
+<text x="16" y="1144" textLength="436.8">Ferries runs a separate timetable from Thu 17 Dec to Wed</text>
+<text x="16" y="1164" textLength="421.2">30 Dec, around Christmas Day. The schedule file I read</text>
+<text x="16" y="1184" textLength="397.8">had the ordinary one for those dates on the busiest</text>
+<text x="16" y="1204" textLength="421.2">routes: sailings were added, moved and missing. Use BC</text>
+<text x="16" y="1224" textLength="280.8">Ferries' own schedule for this date.</text>
+<text x="16" y="1264" textLength="382.2">No time to leave yet, because no sailing has been</text>
+<text x="16" y="1284" textLength="78">confirmed.</text>
+<text x="16" y="1304" textLength="413.4">You need to leave 1 h 20 min before the departure you</text>
+<text x="16" y="1324" textLength="62.4">confirm.</text>
+<text x="16" y="1364" textLength="171.6">What the file expects:</text>
+<text x="16" y="1384" textLength="390">18:00 expected, and too late to make if it runs as</text>
+<text x="16" y="1404" textLength="46.8">listed</text>
+<text x="16" y="1424" textLength="109.2">19:00 expected</text>
+<text x="16" y="1444" textLength="109.2">21:00 expected</text>
+<text x="16" y="1484" textLength="171.6">Ask the person to open</text>
+<text x="16" y="1504" textLength="436.8">https://www.bcferries.com/routes-fares/schedules/seasona</text>
+<text x="16" y="1524" textLength="436.8">l/TSA-SWB, find their sailing for the date, and tell you</text>
+<text x="16" y="1544" textLength="421.2">its departure time. Then call leave_by again with that</text>
+<text x="16" y="1564" textLength="429">time as sailing_time and confirmed_with_operator: true.</text>
+<text x="16" y="1604" textLength="413.4">Working: departure, minus 30 min cutoff, minus 40 min</text>
+<text x="16" y="1624" textLength="210.6">drive, minus 10 min buffer.</text>
+<text x="16" y="1644" textLength="429">Booking check-in for vehicles at Vancouver (Tsawwassen)</text>
+<text x="16" y="1664" textLength="397.8">opens 60 and closes 30 minutes before the scheduled</text>
+<text x="16" y="1684" textLength="413.4">departure. (BC Ferries' site, as read 2026-12-24. Not</text>
+<text x="16" y="1704" textLength="46.8">live.)</text>
+<text x="16" y="1724" textLength="23.4" fill="#9198a1">...</text>
 </g>
 </svg>

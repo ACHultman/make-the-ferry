@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { type CutoffRule, resolveCutoff } from "./cutoffs.js";
+import { ACCURACY, accuracyNote } from "./accuracy.js";
 import { holidayWarning } from "./holidays.js";
 import {
   type Feed,
@@ -16,9 +17,11 @@ import {
   CAVEAT_NO_BOOKING,
   CAVEAT_NO_EXCEPTIONS,
   CAVEAT_SCHEDULE_ONLY,
+  CAVEAT_UNCONFIRMED,
+  leadMinutes,
   leaveByInstant,
   minutesBetween,
-  planLeave,
+  planDeparture,
 } from "./plan.js";
 import { type FeedSnapshot, FeedUnavailableError } from "./source.js";
 import {
@@ -52,8 +55,11 @@ class Refusal extends Error {}
 export const UNEXPECTED = "Something went wrong inside the server. The details are in its log (stderr), not here.";
 
 const INSTRUCTIONS = [
-  "Scheduled sailing times for BC Ferries routes, read from the operator's published GTFS schedule feed.",
+  "Expected sailing times for BC Ferries routes, read from a third-party GTFS schedule file, and the arithmetic for when to leave.",
   "Unofficial and not affiliated with BC Ferries.",
+  "The file is not reliable enough to act on. Compared with BC Ferries' own site on 24 December 2026 it was wrong about the busiest route on most days: it listed sailings that did not run and left out ones that did.",
+  "So every time from this server is expected, not confirmed. Say so when you repeat one, and give the person the check_url.",
+  "leave_by gives no time to leave until the person has checked the sailing on BC Ferries' own schedule and you pass that time with confirmed_with_operator: true. Never set it on their behalf.",
   "Schedules only: this server cannot see delays, cancellations, current conditions, fares, or how full a sailing is, and it cannot book anything.",
   "Do not tell anyone there is space on a sailing based on these results.",
   "All times are America/Vancouver. Every result says which feed version it came from and when that was last checked.",
@@ -98,16 +104,38 @@ const envelope = {
 
 const holidayWarningSchema = z
   .object({
-    holiday: z.string().describe("The BC public holiday the dates in this answer are close to."),
+    kind: z
+      .enum(["public_holiday", "holiday_timetable"])
+      .describe("public_holiday: a date in this answer is one. holiday_timetable: the operator runs a separate timetable that covers a date in this answer."),
+    holiday: z.string().describe("The BC public holiday concerned."),
     holiday_date: z.string().describe("That holiday's date, YYYY-MM-DD."),
     title: z.string(),
-    detail: z.string().describe("Why the times may be wrong and what to do about it. Pass this on before the times."),
+    detail: z.string().describe("Why the times are probably wrong and what to do about it. Pass this on before the times."),
   })
   .nullable()
   .describe(
-    "Set when a date in this answer is within four days before to three days after a BC public holiday and the feed carries no date-specific exceptions. " +
-      "The times are then the ordinary weekly ones and may not be the real ones. Null otherwise.",
+    "Set when a date in this answer is a BC public holiday, or falls in one of the operator's holiday timetables on record. " +
+      "On those dates the feed was wrong on most routes when it was compared with the operator's site. Null otherwise.",
   );
+
+const accuracySchema = z
+  .object({
+    record: z
+      .enum(["matched", "wrong_on_holidays", "wrong_on_ordinary_days", "not_checked"])
+      .describe(
+        "What comparing the feed with the operator's own site found for this route. matched: the same on every day compared. " +
+          "wrong_on_holidays: the same on ordinary days only. wrong_on_ordinary_days: different on ordinary days too. not_checked: nobody has compared it.",
+      ),
+    finding: z.string().describe("The finding in words. Pass it on."),
+    checked_on: z.string().describe("The date of that comparison, YYYY-MM-DD. It is not repeated automatically."),
+    current: z.boolean().describe("False when the feed has changed since the comparison, or the timetable it covered has ended. Then record is not_checked."),
+    report_url: z.string().describe("The comparison, written up."),
+  })
+  .describe("How far the feed can be trusted for this route. Whatever it says, the times are still unconfirmed.");
+
+const checkUrl = z
+  .string()
+  .describe("Where to check a sailing: the operator's own schedule page for this route when one is on record, otherwise its list of schedules.");
 
 const sailingSchema = z.object({
   departs_at: z.string().describe("Scheduled departure, ISO 8601 with the Vancouver offset."),
@@ -268,17 +296,37 @@ export function createServer(deps: ServerDeps): McpServer {
    * about and the days of the sailings in the answer. One sentence for the
    * text, above the times, and one field for the structured result.
    */
-  const holidayNote = (feed: Feed, dates: readonly LocalDate[]): { field: z.infer<typeof holidayWarningSchema>; lines: string[] } => {
-    const warning = holidayWarning(hasDateExceptions(feed), dates);
+  const holidayNote = (dates: readonly LocalDate[]): { field: z.infer<typeof holidayWarningSchema>; lines: string[] } => {
+    const warning = holidayWarning(dates);
     if (!warning) return { field: null, lines: [] };
     return {
-      field: { holiday: warning.holiday.name, holiday_date: formatDate(warning.holiday.date), title: warning.title, detail: warning.detail },
+      field: { kind: warning.kind, holiday: warning.holiday, holiday_date: warning.holidayDate, title: warning.title, detail: warning.detail },
       lines: [`${warning.title}. ${warning.detail}`, ""],
     };
   };
 
+  /** What the comparison with the operator's site found for a route, and where to check a sailing on it. */
+  const accuracyOf = (feed: Feed, from: Terminal, to: Terminal | undefined, at: Date): { field: z.infer<typeof accuracySchema>; url: string; lines: string[] } => {
+    const routes = to ? (destinationsFrom(feed, from).get(to.id)?.routes ?? []) : [];
+    const found = accuracyNote(from.id, to?.id ?? "", routes, feed.info.version, localDateOf(at));
+    // With no destination there is no one route to speak for.
+    const note =
+      to || !found.current
+        ? found
+        : { ...found, finding: `Departures to more than one place. Ask about one destination to see what comparing it with BC Ferries' site found. ${found.finding.replace(/^I have not compared this route with BC Ferries' site\. /, "")}` };
+    return {
+      field: { record: note.record, finding: note.finding, checked_on: note.checkedOn, current: note.current, report_url: ACCURACY.reportUrl },
+      url: note.link.url,
+      lines: [
+        `Not confirmed. These times come from a third-party schedule file, not from BC Ferries. Check with BC Ferries before anyone leaves: ${note.link.url}`,
+        to ? `This route: ${note.finding}` : note.finding,
+        "",
+      ],
+    };
+  };
+
   const baseCaveats = (feed: Feed): string[] => {
-    const caveats = [CAVEAT_SCHEDULE_ONLY];
+    const caveats = [CAVEAT_UNCONFIRMED, CAVEAT_SCHEDULE_ONLY];
     if (!hasDateExceptions(feed)) {
       caveats.push(CAVEAT_NO_EXCEPTIONS);
     }
@@ -347,9 +395,9 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: "Next scheduled sailings",
       description:
-        "Scheduled departures between two terminals. With no date, the next few from now. " +
-        "With a date, that day's sailings. Scheduled times only: it does not know about delays, " +
-        "cancellations, or whether a sailing is full.",
+        "Expected departures between two terminals, from a third-party schedule file. With no date, the next few from now. " +
+        "With a date, that day's sailings. These are not confirmed: the file has been wrong about real sailings, in both directions. " +
+        "Give the person check_url with the times. It does not know about delays, cancellations, or whether a sailing is full.",
       inputSchema: z.strictObject({
         from: terminalInput("Departure"),
         to: terminalInput("Arrival").optional().describe("Arrival terminal. Omit for every departure from `from`."),
@@ -368,8 +416,13 @@ export function createServer(deps: ServerDeps): McpServer {
         to: terminalRef.nullable(),
         searched_from: z.string().describe("Earliest departure considered."),
         whole_day: z.boolean().describe("True when the answer is limited to one calendar date."),
-        sailings: z.array(sailingSchema.extend({ departs_in_minutes: z.number().int() })),
-        next_after: sailingSchema.nullable().describe("When nothing sails in the window: the next sailing that does."),
+        confirmed: z.literal(false).describe("Always false. Nothing in this answer has been checked with the operator."),
+        expected_sailings: z
+          .array(sailingSchema.extend({ departs_in_minutes: z.number().int() }))
+          .describe("What the schedule file lists. Expected, not confirmed: a sailing here may not run, and a real one may be missing."),
+        next_after: sailingSchema.nullable().describe("When the file lists nothing in the window: the next sailing it does list."),
+        check_url: checkUrl,
+        accuracy: accuracySchema,
         holiday_warning: holidayWarningSchema,
         ...envelope,
       }),
@@ -402,8 +455,9 @@ export function createServer(deps: ServerDeps): McpServer {
         const heading =
           `${from.name} to ${to ? to.name : "anywhere"}, ` +
           (wholeDay ? `${formatDay(date)}${input.after ? ` from ${formatClock(start)}` : ""}` : `from ${formatDay(date)} ${formatClock(start)}`);
-        const holiday = holidayNote(feed, [date, ...[...sailings, ...(nextAfter ? [nextAfter] : [])].map((s) => localDateOf(s.departure))]);
-        const text = [heading, "", ...holiday.lines];
+        const holiday = holidayNote([date, ...[...sailings, ...(nextAfter ? [nextAfter] : [])].map((s) => localDateOf(s.departure))]);
+        const accuracy = accuracyOf(feed, from, to, at);
+        const text = [heading, "", ...accuracy.lines, ...holiday.lines];
         let lastDate = formatDate(date);
         for (const s of sailings) {
           const local = formatDate(localDateOf(s.departure));
@@ -415,14 +469,14 @@ export function createServer(deps: ServerDeps): McpServer {
           const dest = to ? "" : ` to ${s.to.name}`;
           const request = s.byRequest ? " (by request: call the operator)" : "";
           text.push(
-            `${formatClock(s.departure)}${dest}, arrives ${formatClock(s.arrival)} ` +
+            `${formatClock(s.departure)} expected${dest}, arrives ${formatClock(s.arrival)} ` +
               `(${formatDuration(minutesBetween(s.departure, s.arrival))}${via})${request}`,
           );
         }
         if (sailings.length === 0) {
-          text.push(wholeDay ? "Nothing scheduled in that window." : "Nothing scheduled in the next two weeks.");
+          text.push(wholeDay ? "The file lists nothing in that window." : "The file lists nothing in the next two weeks.");
           if (nextAfter) {
-            text.push(`The next one is ${formatDay(localDateOf(nextAfter.departure))} at ${formatClock(nextAfter.departure)}.`);
+            text.push(`The next one it lists is ${formatDay(localDateOf(nextAfter.departure))} at ${formatClock(nextAfter.departure)}.`);
           }
         }
 
@@ -432,8 +486,11 @@ export function createServer(deps: ServerDeps): McpServer {
             to: to ? { id: to.id, name: to.name } : null,
             searched_from: formatIso(start),
             whole_day: wholeDay,
-            sailings: sailings.map((s) => ({ ...describeSailing(s), departs_in_minutes: minutesBetween(at, s.departure) })),
+            confirmed: false as const,
+            expected_sailings: sailings.map((s) => ({ ...describeSailing(s), departs_in_minutes: minutesBetween(at, s.departure) })),
             next_after: nextAfter ? describeSailing(nextAfter) : null,
+            check_url: accuracy.url,
+            accuracy: accuracy.field,
             holiday_warning: holiday.field,
             caveats: baseCaveats(feed),
           },
@@ -458,8 +515,10 @@ export function createServer(deps: ServerDeps): McpServer {
     {
       title: "When to leave for the ferry",
       description:
-        "Work backwards from a scheduled sailing to the time you have to leave: departure, minus the terminal's " +
-        "check-in cutoff, minus your drive, minus a buffer. Answers \"should I leave now?\" and \"can I still make the 3:00?\". " +
+        "Work backwards from a sailing to the time you have to leave: departure, minus the terminal's check-in cutoff, minus your drive, minus a buffer. " +
+        "It is a calculator on top of a departure time the person has confirmed, because the schedule file it reads has been wrong about real sailings. " +
+        "Call it once without confirmed_with_operator: you get the sailings the file expects, how long before departure to leave, and check_url. No time to leave. " +
+        "When the person has checked their sailing on BC Ferries' own schedule and told you the time, call it again with sailing_time and confirmed_with_operator: true. " +
         "Drive time is yours to supply; this tool knows nothing about traffic. Making the cutoff without a booking does not mean there is room.",
       inputSchema: z.strictObject({
         from: terminalInput("Departure"),
@@ -467,7 +526,14 @@ export function createServer(deps: ServerDeps): McpServer {
         drive_minutes: z.number().min(0).max(1440).describe("Minutes from where you are to the terminal, by your own estimate."),
         travel_mode: z.enum(["vehicle", "foot"]).optional().describe("Driving on, or walking on. Defaults to vehicle."),
         has_booking: z.boolean().optional().describe("Whether you hold a booking for the sailing. Defaults to false."),
-        sailing_time: clockInput("A specific scheduled departure to aim for").optional(),
+        sailing_time: clockInput("The departure to aim for. With confirmed_with_operator it is the time the person read on BC Ferries' own schedule, whether or not the file lists it").optional(),
+        confirmed_with_operator: z
+          .boolean()
+          .optional()
+          .describe(
+            "True only when the person has checked sailing_time for this date on BC Ferries' own schedule (check_url) and said so. Needs sailing_time. " +
+              "Do not set it because the file lists the sailing, or to get a number. Defaults to false, which gives no time to leave.",
+          ),
         date: dateInput.optional(),
         buffer_minutes: z
           .number()
@@ -484,6 +550,9 @@ export function createServer(deps: ServerDeps): McpServer {
           .describe("Override the check-in cutoff, in minutes before departure, if you know the terminal's current figure."),
       }),
       outputSchema: z.object({
+        status: z
+          .enum(["needs_confirmation", "confirmed"])
+          .describe("needs_confirmation: no time to leave is given. confirmed: plan is worked out from the departure the person confirmed."),
         from: terminalRef,
         to: terminalRef,
         travel_mode: z.enum(["vehicle", "foot"]),
@@ -491,24 +560,29 @@ export function createServer(deps: ServerDeps): McpServer {
         drive_minutes: z.number(),
         buffer_minutes: z.number(),
         cutoff: cutoffSchema,
-        options: z.array(
-          sailingSchema.extend({
+        lead_minutes: z.number().describe("How long before a departure you have to leave: cutoff, plus drive, plus buffer. True of any sailing on this route."),
+        expected_sailings: z
+          .array(sailingSchema.extend({ makeable: z.boolean().describe("Whether leaving now would still reach the booth before the cutoff, if this sailing runs as listed.") }))
+          .describe("With needs_confirmation: what the schedule file lists around the time asked about. Expected, not confirmed. Empty once confirmed."),
+        plan: z
+          .object({
+            departs_at: z.string().describe("The confirmed departure, ISO 8601 with the Vancouver offset."),
+            departs_local: z.string(),
+            local_date: z.string(),
+            in_feed: z.boolean().describe("Whether the schedule file also lists this departure. False does not make the plan wrong: the file misses real sailings."),
+            arrives_at: z.string().nullable().describe("From the file, when it lists this departure. Null otherwise."),
             check_in_closes_at: z.string(),
             leave_by: z.string().describe("Latest time to leave and still reach the booth before the cutoff."),
             leave_by_local: z.string(),
-            leave_no_earlier_than: z
-              .string()
-              .nullable()
-              .describe("With a booking: leave before this and you arrive before check-in opens."),
+            leave_no_earlier_than: z.string().nullable().describe("With a booking: leave before this and you arrive before check-in opens."),
             leave_in_minutes: z.number().int().describe("Minutes from now until leave_by. Negative means that time has passed."),
             verdict: z.enum(["too_late", "leave_now", "on_time"]),
-          }),
-        ),
-        recommended: z
-          .number()
-          .int()
+          })
           .nullable()
-          .describe("Index into options of the first sailing still makeable, or null if none is."),
+          .describe("Null until the person has confirmed a departure."),
+        next_step: z.string().nullable().describe("With needs_confirmation: what to ask the person, and how to call this tool again."),
+        check_url: checkUrl,
+        accuracy: accuracySchema,
         holiday_warning: holidayWarningSchema,
         ...envelope,
       }),
@@ -524,6 +598,12 @@ export function createServer(deps: ServerDeps): McpServer {
         const mode = input.travel_mode ?? "vehicle";
         const hasBooking = input.has_booking ?? false;
         const buffer = input.buffer_minutes ?? 10;
+        const confirmed = input.confirmed_with_operator ?? false;
+        if (confirmed && input.sailing_time === undefined) {
+          throw new Refusal(
+            "confirmed_with_operator needs sailing_time: the departure the person checked on BC Ferries' own schedule. Ask them which sailing they confirmed, and when it leaves.",
+          );
+        }
 
         const rule: CutoffRule = resolveCutoff({
           fromName: from.name,
@@ -535,98 +615,147 @@ export function createServer(deps: ServerDeps): McpServer {
         if (rule.notOffered) throw new Refusal(`${rule.notOffered} Ask again with has_booking: true.`);
 
         const inputs = { rule, driveMinutes: input.drive_minutes, bufferMinutes: buffer };
-        const leaveBy = (s: Sailing): Date => leaveByInstant(s.departure, inputs);
-
-        let sailings: Sailing[];
-        if (input.sailing_time !== undefined) {
-          const clock = resolveClock(input.sailing_time, "sailing time");
-          const wanted = wallTimeToInstant(date, clock.hour, clock.minute);
-          const found = findSailings(feed, { from, to, notBefore: wanted, limit: 2, horizonDays: 14 });
-          const [first] = found;
-          if (!first || first.departure.getTime() !== wanted.getTime()) {
-            const day = findSailings(feed, { from, to, notBefore: wallTimeToInstant(date, 0, 0), limit: 40, horizonDays: 1 })
-              .filter((s) => formatDate(localDateOf(s.departure)) === formatDate(date))
-              .map((s) => formatClock(s.departure));
-            throw new Refusal(
-              `There is no ${formatClock(wanted)} sailing from ${from.name} to ${to.name} on ${formatDay(date)}. ` +
-                (day.length > 0 ? `Scheduled that day: ${day.join(", ")}.` : "Nothing is scheduled that day."),
-            );
-          }
-          sailings = found;
-        } else {
-          const start = isToday ? at : wallTimeToInstant(date, 0, 0);
-          const found = findSailings(feed, { from, to, notBefore: start, limit: 40, horizonDays: 14 });
-          // Show what is about to leave without you, then the first one that will not.
-          const firstMakeable = found.findIndex((s) => leaveBy(s) >= at);
-          const end = firstMakeable === -1 ? 3 : Math.max(3, firstMakeable + 1);
-          sailings = found.slice(Math.max(0, end - 3), end);
-        }
-        if (sailings.length === 0) {
-          throw new Refusal(`Nothing is scheduled from ${from.name} to ${to.name} in the two weeks from ${formatDay(date)}.`);
-        }
-
+        const lead = leadMinutes(inputs);
         const today = formatDate(localDateOf(at));
         const clock = (instant: Date): string => {
           const local = localDateOf(instant);
           return formatDate(local) === today ? formatClock(instant) : `${formatDay(local)} ${formatClock(instant)}`;
         };
+        const wanted =
+          input.sailing_time === undefined
+            ? undefined
+            : (() => {
+                const c = resolveClock(input.sailing_time, "sailing time");
+                return wallTimeToInstant(date, c.hour, c.minute);
+              })();
+        const listed = (instant: Date): Sailing | undefined => {
+          const [first] = findSailings(feed, { from, to, notBefore: instant, limit: 1, horizonDays: 2 });
+          return first && first.departure.getTime() === instant.getTime() ? first : undefined;
+        };
 
-        const plans = sailings.map((sailing) => planLeave(sailing, inputs, at));
-        const recommended = plans.findIndex((p) => p.verdict !== "too_late");
-
-        const holiday = holidayNote(feed, [date, ...sailings.map((s) => localDateOf(s.departure))]);
-        const text = [
-          `${from.name} to ${to.name}, ${mode === "vehicle" ? "driving on" : "walking on"}, ${hasBooking ? "with" : "without"} a booking.`,
-          "",
-          ...holiday.lines,
-        ];
-        for (const p of plans) {
-          const sailing = clock(p.sailing.departure);
-          if (p.verdict === "too_late") {
-            text.push(`${sailing}: too late. You needed to leave by ${clock(p.by)}, ${formatDuration(p.leaveIn)} ago.`);
-            continue;
-          }
-          const urgency = p.verdict === "leave_now" ? "Leave now." : `That is in ${formatDuration(p.leaveIn)}.`;
-          const early = p.earliest ? ` Not before ${clock(p.earliest)}, or you arrive before check-in opens.` : "";
-          text.push(`${sailing}: leave by ${clock(p.by)}. ${urgency}${early}`);
-        }
-        text.push(
-          "",
+        const accuracy = accuracyOf(feed, from, to, at);
+        const working = [
           `Working: departure, minus ${rule.closesMinutes} min cutoff, minus ${input.drive_minutes} min drive, minus ${buffer} min buffer.`,
-          rule.text + (rule.asRead ? ` (Operator's terminal page, as read ${rule.asRead}. Not live.)` : ""),
-        );
-
+          rule.text + (rule.asRead ? ` (BC Ferries' site, as read ${rule.asRead}. Not live.)` : ""),
+        ];
+        const heading = `${from.name} to ${to.name}, ${mode === "vehicle" ? "driving on" : "walking on"}, ${hasBooking ? "with" : "without"} a booking.`;
         const caveats = baseCaveats(feed);
         if (!hasBooking && mode === "vehicle") {
           caveats.unshift(CAVEAT_NO_BOOKING);
         }
+        const common = {
+          from: { id: from.id, name: from.name },
+          to: { id: to.id, name: to.name },
+          travel_mode: mode,
+          has_booking: hasBooking,
+          drive_minutes: input.drive_minutes,
+          buffer_minutes: buffer,
+          cutoff: {
+            closes_minutes_before: rule.closesMinutes,
+            opens_minutes_before: rule.opensMinutes ?? null,
+            basis: rule.basis,
+            rule: rule.text,
+            source_url: rule.sourceUrl ?? null,
+            as_read: rule.asRead ?? null,
+          },
+          lead_minutes: lead,
+          check_url: accuracy.url,
+          accuracy: accuracy.field,
+        };
 
+        if (confirmed && wanted) {
+          // The person read this time off the operator's page. The sum is theirs to have, whatever the file says.
+          const sailing = listed(wanted);
+          const p = planDeparture(wanted, inputs, at);
+          const holiday = holidayNote([localDateOf(wanted)]);
+          const text = [heading, "", `The ${clock(wanted)} sailing, which you confirmed with BC Ferries.`];
+          if (p.verdict === "too_late") {
+            text.push(`Too late. You needed to leave by ${clock(p.by)}, ${formatDuration(p.leaveIn)} ago.`);
+          } else {
+            const urgency = p.verdict === "leave_now" ? "Leave now." : `That is in ${formatDuration(p.leaveIn)}.`;
+            const early = p.earliest ? ` Not before ${clock(p.earliest)}, or you arrive before check-in opens.` : "";
+            text.push(`Leave by ${clock(p.by)}. ${urgency}${early}`);
+          }
+          text.push(
+            sailing
+              ? "The schedule file lists this sailing too."
+              : "The schedule file does not list this sailing. It has missed real sailings before, so the sum uses the time you confirmed.",
+            "",
+            ...working,
+            "",
+            `If it has been a while since you checked, check again: ${accuracy.url}`,
+          );
+          return {
+            data: {
+              status: "confirmed" as const,
+              ...common,
+              expected_sailings: [],
+              plan: {
+                departs_at: formatIso(wanted),
+                departs_local: formatClock(wanted),
+                local_date: formatDate(localDateOf(wanted)),
+                in_feed: sailing !== undefined,
+                arrives_at: sailing ? formatIso(sailing.arrival) : null,
+                check_in_closes_at: formatIso(p.checkInCloses),
+                leave_by: formatIso(p.by),
+                leave_by_local: formatClock(p.by),
+                leave_no_earlier_than: p.earliest ? formatIso(p.earliest) : null,
+                leave_in_minutes: p.leaveIn,
+                verdict: p.verdict,
+              },
+              next_step: null,
+              holiday_warning: holiday.field,
+              caveats: caveats.filter((c) => c !== CAVEAT_UNCONFIRMED),
+            },
+            text,
+          };
+        }
+
+        // Not confirmed. Say what the file expects and how long the trip to the booth takes, and stop there.
+        const makeable = (s: Sailing): boolean => leaveByInstant(s.departure, inputs) >= at;
+        let sailings: Sailing[];
+        const text = [heading, ""];
+        if (wanted) {
+          const end = wallTimeToInstant(addDays(date, 1), 0, 0);
+          sailings = findSailings(feed, { from, to, notBefore: wallTimeToInstant(date, 0, 0), limit: 40, horizonDays: 1 }).filter((s) => s.departure < end);
+          text.push(
+            listed(wanted)
+              ? `The schedule file lists a ${formatClock(wanted)} sailing on ${formatDay(date)}. That is not the same as BC Ferries saying it sails.`
+              : `The schedule file lists no ${formatClock(wanted)} sailing on ${formatDay(date)}. That does not mean there is none: it has missed real sailings before.`,
+            "",
+          );
+        } else {
+          const start = isToday ? at : wallTimeToInstant(date, 0, 0);
+          const found = findSailings(feed, { from, to, notBefore: start, limit: 40, horizonDays: 14 });
+          // What is about to leave without you, then the first one that will not.
+          const firstMakeable = found.findIndex(makeable);
+          const end = firstMakeable === -1 ? 3 : Math.max(3, firstMakeable + 1);
+          sailings = found.slice(Math.max(0, end - 3), end);
+        }
+        const holiday = holidayNote([date, ...sailings.map((s) => localDateOf(s.departure))]);
+        const nextStep =
+          `Ask the person to open ${accuracy.url}, find their sailing for the date, and tell you its departure time. ` +
+          "Then call leave_by again with that time as sailing_time and confirmed_with_operator: true.";
+        text.push(
+          ...accuracy.lines,
+          ...holiday.lines,
+          "No time to leave yet, because no sailing has been confirmed.",
+          `You need to leave ${formatDuration(lead)} before the departure you confirm.`,
+          "",
+          sailings.length > 0 ? "What the file expects:" : `The file lists nothing from ${from.name} to ${to.name} in the two weeks from ${formatDay(date)}.`,
+          ...sailings.map((s) => `${clock(s.departure)} expected${makeable(s) ? "" : ", and too late to make if it runs as listed"}`),
+          "",
+          nextStep,
+          "",
+          ...working,
+        );
         return {
           data: {
-            from: { id: from.id, name: from.name },
-            to: { id: to.id, name: to.name },
-            travel_mode: mode,
-            has_booking: hasBooking,
-            drive_minutes: input.drive_minutes,
-            buffer_minutes: buffer,
-            cutoff: {
-              closes_minutes_before: rule.closesMinutes,
-              opens_minutes_before: rule.opensMinutes ?? null,
-              basis: rule.basis,
-              rule: rule.text,
-              source_url: rule.sourceUrl ?? null,
-              as_read: rule.asRead ?? null,
-            },
-            options: plans.map((p) => ({
-              ...describeSailing(p.sailing),
-              check_in_closes_at: formatIso(p.checkInCloses),
-              leave_by: formatIso(p.by),
-              leave_by_local: formatClock(p.by),
-              leave_no_earlier_than: p.earliest ? formatIso(p.earliest) : null,
-              leave_in_minutes: p.leaveIn,
-              verdict: p.verdict,
-            })),
-            recommended: recommended === -1 ? null : recommended,
+            status: "needs_confirmation" as const,
+            ...common,
+            expected_sailings: sailings.map((s) => ({ ...describeSailing(s), makeable: makeable(s) })),
+            plan: null,
+            next_step: nextStep,
             holiday_warning: holiday.field,
             caveats,
           },

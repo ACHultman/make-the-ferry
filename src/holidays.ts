@@ -1,25 +1,28 @@
 /**
- * Public holidays in British Columbia, and the days around them.
+ * Public holidays in British Columbia, and the operator's holiday timetables.
  *
- * BC Ferries runs a different timetable around holidays. The schedule feed is
- * supposed to carry that as date-specific exceptions, and as of December 2026
- * it carries none: on Thursday 24 December 2026 it listed an 18:00 from
- * Tsawwassen to Swartz Bay that the operator's own page did not, and lacked
- * the 08:00 and 12:00 that it did. So while the feed has no exceptions, a date
- * near a holiday gets a warning in place of a confident time.
+ * Until 0.3.0 this file warned from four days before a holiday to three days
+ * after. That window was a guess. On 24 December 2026 I measured instead
+ * (docs/accuracy.md), and two things came out of it:
  *
- * The window is four days before a holiday to three days after. The operator's
- * holiday timetables seen so far (24 to 30 December 2026, 11 to 16 February
- * 2027 around Family Day, 24 to 31 March 2027 around Easter) all fall inside
- * that. It is a guess at the operator's habits, on the cautious side.
+ *   - On the holiday itself, Christmas Day and New Year's Day, the feed was
+ *     wrong on 9 of the 12 routes I compared. It lists first and last
+ *     sailings that do not run. Family Day and Easter Monday were wrong where
+ *     the operator's page has a note about them.
+ *   - The operator publishes a separate timetable for a stretch around
+ *     Christmas, Family Day and Easter, with dates. The feed had the ordinary
+ *     one for those stretches on the two busiest routes out of Tsawwassen.
+ *
+ * So the warning is now for the holiday itself, computed, and for the
+ * operator's own holiday periods, recorded with their dates in accuracy.ts.
+ * The recorded periods end with the timetable they came from. After that only
+ * the computed part is left, and the general notice that nobody has checked.
  *
  * The web app and the MCP server both import this file, so they warn about
  * the same dates in the same words.
  */
-import { type LocalDate, addDays, compactDate } from "./time.js";
-
-export const DAYS_BEFORE = 4;
-export const DAYS_AFTER = 3;
+import { ACCURACY, holidayPeriodOn } from "./accuracy.js";
+import { type LocalDate, addDays, compactDate, formatDay } from "./time.js";
 
 /** 0 is Sunday. */
 const weekday = (year: number, month: number, day: number): number => new Date(Date.UTC(year, month - 1, day)).getUTCDay();
@@ -79,47 +82,63 @@ export function holidaysIn(year: number): Holiday[] {
   ];
 }
 
-const span = (a: LocalDate, b: LocalDate): number => Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86_400_000);
-
-/** The holiday this date is close to, if any. The nearest one when there are several. */
-export function holidayNear(date: LocalDate): Holiday | undefined {
-  let best: { holiday: Holiday; distance: number } | undefined;
-  for (const year of [date.year - 1, date.year, date.year + 1]) {
-    for (const holiday of holidaysIn(year)) {
-      const days = span(holiday.date, date);
-      if (days < -DAYS_BEFORE || days > DAYS_AFTER) continue;
-      if (!best || Math.abs(days) < best.distance) best = { holiday, distance: Math.abs(days) };
-    }
-  }
-  return best?.holiday;
-}
-
 export const sameDay = (a: LocalDate, b: LocalDate): boolean => compactDate(a) === compactDate(b);
 
-/** What is said, on the page and by the server, when a date on show is near a holiday. */
+/** The public holiday that falls on this date, if one does. */
+export function holidayOn(date: LocalDate): Holiday | undefined {
+  return holidaysIn(date.year).find((holiday) => sameDay(holiday.date, date));
+}
+
+/** What is said, on the page and by the server, when a date on show is a holiday or in a holiday timetable. */
 export interface HolidayWarning {
-  readonly holiday: Holiday;
+  /** public_holiday: the date is one. holiday_timetable: the operator runs a separate timetable that covers it. */
+  readonly kind: "public_holiday" | "holiday_timetable";
+  /** The holiday, and its date as YYYY-MM-DD. */
+  readonly holiday: string;
+  readonly holidayDate: string;
   readonly title: string;
   readonly detail: string;
 }
 
-export const HOLIDAY_WARNING_TITLE = "Holiday week: these may not be the real times";
+export const HOLIDAY_TITLE = "Public holiday: this list is probably wrong";
+export const HOLIDAY_PERIOD_TITLE = "Holiday timetable: this list is probably wrong";
+
+const iso = (date: LocalDate): string => `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
+const day = (compact: string): LocalDate => ({ year: Number(compact.slice(0, 4)), month: Number(compact.slice(4, 6)), day: Number(compact.slice(6, 8)) });
 
 /**
- * The warning for a set of dates, or nothing. There is none when the feed
- * carries date-specific exceptions, because then it may well have the holiday
- * timetable, and none when no date is inside a holiday window. The first date
- * that is near a holiday names it.
+ * The warning for a set of dates, or nothing. The first date that is a public
+ * holiday names it. Failing that, the first date inside one of the operator's
+ * recorded holiday timetables.
  */
-export function holidayWarning(feedHasExceptions: boolean, dates: readonly LocalDate[]): HolidayWarning | undefined {
-  if (feedHasExceptions) return undefined;
-  const holiday = dates.map(holidayNear).find((found) => found !== undefined);
-  if (!holiday) return undefined;
-  return {
-    holiday,
-    title: HOLIDAY_WARNING_TITLE,
-    detail:
-      `It is close to ${holiday.name}. BC Ferries changes its timetable around holidays and the schedule file I read does not carry those changes, so these are the ordinary weekly times. ` +
-      "Sailings can be added, moved or missing. Check the day's schedule at bcferries.com before you leave.",
-  };
+export function holidayWarning(dates: readonly LocalDate[]): HolidayWarning | undefined {
+  for (const date of dates) {
+    const holiday = holidayOn(date);
+    if (!holiday) continue;
+    return {
+      kind: "public_holiday",
+      holiday: holiday.name,
+      holidayDate: iso(holiday.date),
+      title: HOLIDAY_TITLE,
+      detail:
+        `${formatDay(date)} is ${holiday.name}. On Christmas Day and New Year's Day the schedule file I read was wrong on ` +
+        `${ACCURACY.routesWrongOnHoliday} of the ${ACCURACY.routesCompared} routes I compared: it listed sailings that did not run. ` +
+        "Use BC Ferries' own schedule for this date.",
+    };
+  }
+  for (const date of dates) {
+    const period = holidayPeriodOn(date);
+    if (!period) continue;
+    return {
+      kind: "holiday_timetable",
+      holiday: period.holiday,
+      holidayDate: period.holidayDate,
+      title: HOLIDAY_PERIOD_TITLE,
+      detail:
+        `BC Ferries runs a separate timetable from ${formatDay(day(period.from))} to ${formatDay(day(period.to))}, around ${period.holiday}. ` +
+        "The schedule file I read had the ordinary one for those dates on the busiest routes: sailings were added, moved and missing. " +
+        "Use BC Ferries' own schedule for this date.",
+    };
+  }
+  return undefined;
 }

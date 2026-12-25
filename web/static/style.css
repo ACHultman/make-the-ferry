@@ -420,6 +420,96 @@ button:disabled {
   font-size: 1.1rem;
 }
 
+/* ------------------------------------------------- expected, not confirmed */
+
+.standing {
+  margin-top: 0.25rem;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.answer .warning {
+  margin-bottom: 0.9rem;
+}
+
+.expected {
+  margin-top: 0.35rem;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.expected strong {
+  font-size: 1.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.record {
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border-left: 4px solid var(--line);
+  background: var(--surface);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  max-width: 62ch;
+}
+
+.record.wrong_on_ordinary_days,
+.record.not_checked {
+  border-left-color: var(--warn-line);
+}
+
+.record.matched {
+  border-left-color: var(--accent);
+}
+
+.lead {
+  margin-top: 0.75rem;
+  font-size: 1.2rem;
+}
+
+.check {
+  margin-top: 0.75rem;
+  font-size: 1.05rem;
+}
+
+.check a {
+  display: block;
+  font-weight: 750;
+  padding: 0.6rem 0 0.2rem;
+}
+
+.confirm {
+  width: 100%;
+  max-width: 30rem;
+  min-height: 3.5rem;
+  margin-top: 0.25rem;
+  padding: 0.7rem 1rem;
+  font-size: 1.2rem;
+  font-weight: 750;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.other-form {
+  margin-top: 0.5rem;
+  max-width: 30rem;
+}
+
+.other-form .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.field-error {
+  margin-top: 0.35rem;
+  color: var(--late);
+  font-weight: 650;
+}
+
 .data-status {
   margin-top: 0.9rem;
   padding: 0.6rem 0.8rem;
@@ -689,8 +779,18 @@ details input {
   padding: calc(0.6rem - 1.5px) calc(0.9rem - 1.5px);
 }
 
-.sailing.unconfirmed .sailing-time {
+.sailing.expected .sailing-time,
+.sailing.old .sailing-time {
   font-weight: 500;
+}
+
+.sailing.expected .sailing-verdict {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sailing.confirmed {
+  border-color: var(--accent);
 }
 
 .tag {

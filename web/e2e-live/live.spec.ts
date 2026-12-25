@@ -11,7 +11,9 @@ import { type Page, expect, test } from "@playwright/test";
 import { type Feed, findSailings, parseFeed } from "../../src/gtfs.js";
 import { addDays, formatClock, formatDate, localDateOf, wallTimeToInstant } from "../../src/time.js";
 import { STALE_AFTER_MS } from "../src/core/freshness.js";
-import { holidayNear } from "../../src/holidays.js";
+import { accuracyNote } from "../../src/accuracy.js";
+import { holidayWarning } from "../../src/holidays.js";
+import { destinationsFrom } from "../../src/schedule.js";
 import { type RouteFile, type SnapshotIndex, fromSnapshot, parseIndex } from "../src/core/snapshot.js";
 import { answer } from "../src/core/view.js";
 
@@ -95,16 +97,33 @@ test("says what the schedule says, for today and tomorrow, on seven routes", asy
       }).toPass({ timeout: 10_000 });
     }
 
-    // The big number is the app's own code run here, on the reference schedule.
+    // No time to leave until the sailing is confirmed. Then the big number is the app's own code run here.
     await page.getByRole("button", { name: "Today", exact: true }).click();
-    const expected = answer(reference, { fromId: from, toId: to, date: undefined, mode: "vehicle", hasBooking: true, travelMinutes: 40, bufferMinutes: 10, cutoffMinutes: undefined, selectedDeparture: undefined }, new Date());
+    const ask = { fromId: from, toId: to, date: undefined, mode: "vehicle" as const, hasBooking: true, travelMinutes: 40, bufferMinutes: 10, cutoffMinutes: undefined, selectedDeparture: undefined };
+    const expected = answer(reference, { ...ask, confirmed: [] }, new Date());
     if (expected.kind === "ok" && expected.headline && expected.headline.leaveIn > 2) {
-      // Near a holiday, with a feed that carries no holiday changes, the warning takes the place of the big number.
-      const holiday = !index.hasExceptions && [localDateOf(new Date()), localDateOf(expected.headline.sailing.departure)].some((day) => holidayNear(day) !== undefined);
-      await expect(page.locator("#answer .warning-title"), `${from} to ${to}`).toHaveCount(holiday ? 1 : 0);
-      if (holiday) await expect(page.locator("#answer .demoted")).toContainText(`leave by ${formatClock(expected.headline.by)}`);
-      else await expect(page.locator("#answer .big"), `${from} to ${to}`).toHaveText(formatClock(expected.headline.by));
-      await expect(page.locator("#answer .working")).toContainText(`${formatClock(expected.headline.sailing.departure)} sailing, minus ${expected.rule.closesMinutes} min check-in cutoff, minus 40 min travel`);
+      const departure = expected.headline.departure;
+      await expect(page.locator("#answer .kicker"), `${from} to ${to}`).toHaveText("Not confirmed");
+      await expect(page.locator("#answer .big"), `${from} to ${to}`).toHaveCount(0);
+      await expect(page.locator("#answer")).not.toContainText(/leave by \d\d:\d\d/i);
+      // The link next to the answer goes where the record says, and the record is the one for this route.
+      const terminals = reference.terminals;
+      const routes = destinationsFrom(reference, terminals.get(from)!).get(to)?.routes ?? [];
+      const note = accuracyNote(from, to, routes, index.source.feedVersion, localDateOf(new Date()));
+      await expect(page.locator("#check-link")).toHaveAttribute("href", note.link.url);
+      await expect(page.locator("#record")).toContainText(note.finding);
+      const holiday = holidayWarning([localDateOf(new Date()), localDateOf(departure)]);
+      await expect(page.locator("#answer .warning-title"), `${from} to ${to}`).toHaveText(holiday ? [holiday.title] : []);
+
+      await page.locator("#confirm").click();
+      const confirmed = answer(reference, { ...ask, confirmed: [departure.getTime()] }, new Date());
+      if (confirmed.kind === "ok" && confirmed.headline?.confirmed && confirmed.headline.leaveIn > 2) {
+        await expect(page.locator("#answer .big"), `${from} to ${to}`).toHaveText(formatClock(confirmed.headline.by));
+        await expect(page.locator("#answer .working")).toContainText(`${formatClock(departure)} sailing, minus ${confirmed.rule.closesMinutes} min check-in cutoff, minus 40 min travel`);
+        await expect(page.locator("#check-link")).toHaveAttribute("href", note.link.url);
+        await page.locator("#unconfirm").click();
+        await expect(page.locator("#answer .big")).toHaveCount(0);
+      }
     }
   }
   expect(problems).toEqual([]);
