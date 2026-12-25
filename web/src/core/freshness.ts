@@ -1,13 +1,16 @@
 /**
- * How far to trust the schedule in hand.
+ * Whether the copy of the schedule in hand is the current one.
+ *
+ * This is about the copy: its age, its dates, the device's clock. Whether the
+ * schedule file itself matches what BC Ferries runs is a different question,
+ * answered in src/accuracy.ts, and the answer there is "not reliably".
  *
  * Three things can make it untrustworthy: the data build has not succeeded for
  * a while, today is outside the dates the feed says it covers, or the device's
  * own clock is wrong. Each of those is said loudly, in place of a confident
  * time. Being offline with a recent copy is said plainly, and is not an alarm.
  */
-import { type LocalDate, compactDate, formatDuration, localDateOf, parseDate, formatDay } from "../../../src/time.js";
-import { holidayWarning } from "../../../src/holidays.js";
+import { compactDate, formatDuration, localDateOf, parseDate, formatDay } from "../../../src/time.js";
 
 /** The build runs every six hours. Seven missed runs in a row is not a blip. */
 export const STALE_AFTER_MS = 48 * 3_600_000;
@@ -21,9 +24,7 @@ export type TrustLevel =
   | "ok"
   /** Could not reach the site just now. The copy is recent. */
   | "offline"
-  /** Near a public holiday, with a feed that carries no holiday changes. Times are shown, demoted and labelled. */
-  | "holiday"
-  /** Older than STALE_AFTER_MS. Times are shown, demoted and labelled. */
+  /** Older than STALE_AFTER_MS. The list is labelled as old. */
   | "stale"
   /** Today is after the feed's last date. No times. */
   | "expired"
@@ -34,7 +35,7 @@ export type TrustLevel =
 
 export interface Trust {
   readonly level: TrustLevel;
-  /** True when the big answer must not be shown as if it were reliable. */
+  /** True when the page has to say so before anything else. */
   readonly loud: boolean;
   /** True when no times should be shown at all. */
   readonly blocked: boolean;
@@ -108,8 +109,8 @@ export function assessTrust(data: TrustInput, now: Date, link: Link): Trust {
       title: `This schedule is ${formatAge(ageMs)} old`,
       detail:
         link === "offline"
-          ? "You are offline and this copy has not been refreshed in more than two days. The schedule may have changed since. Do not rely on these times."
-          : "The data build has not succeeded in more than two days. The schedule may have changed since. Do not rely on these times.",
+          ? "You are offline and this copy has not been refreshed in more than two days. The schedule may have changed since. Do not rely on this list."
+          : "The data build has not succeeded in more than two days. The schedule may have changed since. Do not rely on this list.",
     };
   }
   if (link === "offline") {
@@ -124,24 +125,4 @@ export function assessTrust(data: TrustInput, now: Date, link: Link): Trust {
     };
   }
   return { ...base, level: "ok", loud: false, blocked: false, title: "", detail: "" };
-}
-
-/**
- * The schedule is fresh, and still not to be trusted: a date on show is near a
- * public holiday and the feed has no date-specific exceptions, so what it has
- * for that date is the ordinary weekly timetable. See src/holidays.ts for why.
- * Anything already loud (old data, a wrong clock) stays as it is.
- */
-export function holidayTrust(trust: Trust, feedHasExceptions: boolean, dates: readonly LocalDate[]): Trust {
-  if (trust.loud) return trust;
-  const warning = holidayWarning(feedHasExceptions, dates);
-  if (!warning) return trust;
-  return {
-    ...trust,
-    level: "holiday",
-    loud: true,
-    blocked: false,
-    title: warning.title,
-    detail: warning.detail + (trust.level === "offline" ? " You are also offline, so this copy has not been checked against the site just now." : ""),
-  };
 }

@@ -3,6 +3,10 @@
  * at the same instant. The server is the real one, reached through the SDK
  * client; the app is its own code path, reading the feed back from the files
  * the site publishes.
+ *
+ * Neither gives a time to leave for a sailing nobody has confirmed, so there
+ * are two comparisons: what each says the file expects, and the sum each does
+ * for a departure once it is confirmed, whether the file lists it or not.
  */
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -11,7 +15,7 @@ import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { type Feed, destinationsFrom } from "../../src/gtfs.js";
 import { createServer } from "../../src/server.js";
-import { addDays, formatClock, formatDate, formatIso, localDateOf, parseDate } from "../../src/time.js";
+import { addDays, formatClock, formatDate, formatIso, localDateOf, parseDate, wallTimeToInstant } from "../../src/time.js";
 import { ERAS, recordedFeed, snapshotOf, syntheticFeed } from "../../test/helpers.js";
 import { type Question, answer } from "../src/core/view.js";
 import { buildData, readBack } from "../tools/data.js";
@@ -71,6 +75,7 @@ async function compare(call: Awaited<ReturnType<typeof serverFor>>, site: Feed, 
     bufferMinutes: ask.buffer,
     cutoffMinutes: ask.cutoff,
     selectedDeparture: undefined,
+    confirmed: [],
   };
   const app = answer(site, q, ask.at);
   const args = {
@@ -96,11 +101,12 @@ async function compare(call: Awaited<ReturnType<typeof serverFor>>, site: Feed, 
   if (app.rule.notOffered) {
     expect(leave.isError, context).toBe(true);
     expect(leave.text).toContain(app.rule.notOffered);
-  } else if (app.upcoming.length === 0) {
-    expect(leave.isError, context).toBe(true);
-    expect(leave.text).toMatch(/Nothing is scheduled/);
   } else {
     expect(leave.isError, `${context}\n${leave.text}`).toBe(false);
+    // Nothing confirmed: no time to leave from either.
+    expect(leave.data.status, context).toBe("needs_confirmation");
+    expect(leave.data.plan, context).toBeNull();
+    expect(app.upcoming.every((r) => !r.confirmed), context).toBe(true);
     expect(leave.data.cutoff, context).toEqual({
       closes_minutes_before: app.rule.closesMinutes,
       opens_minutes_before: app.rule.opensMinutes ?? null,
@@ -109,39 +115,57 @@ async function compare(call: Awaited<ReturnType<typeof serverFor>>, site: Feed, 
       source_url: app.rule.sourceUrl ?? null,
       as_read: app.rule.asRead ?? null,
     });
-    for (const option of leave.data.options) {
-      const row = app.upcoming.find((r) => formatIso(r.sailing.departure) === option.departs_at);
-      expect(row, `${context}: the server offers ${option.departs_at}, the app has no such sailing`).toBeDefined();
+    expect(leave.data.lead_minutes, context).toBe(app.lead);
+    for (const expected of leave.data.expected_sailings) {
+      const row = app.upcoming.find((r) => formatIso(r.departure) === expected.departs_at);
+      expect(row?.sailing, `${context}: the server expects ${expected.departs_at}, the app has no such sailing`).toBeDefined();
+      const sailing = row!.sailing!;
       expect(
-        {
-          arrives_at: formatIso(row!.sailing.arrival),
-          check_in_closes_at: formatIso(row!.checkInCloses),
-          leave_by: formatIso(row!.by),
-          leave_by_local: formatClock(row!.by),
-          leave_no_earlier_than: row!.earliest ? formatIso(row!.earliest) : null,
-          leave_in_minutes: row!.leaveIn,
-          verdict: row!.verdict,
-          stops: row!.sailing.stops.map((t) => t.name),
-          by_request: row!.sailing.byRequest,
-          route: row!.sailing.route.name,
-        },
+        { arrives_at: formatIso(sailing.arrival), makeable: row!.verdict !== "too_late", stops: sailing.stops.map((t) => t.name), by_request: sailing.byRequest, route: sailing.route.name },
         context,
-      ).toEqual({
-        arrives_at: option.arrives_at,
-        check_in_closes_at: option.check_in_closes_at,
-        leave_by: option.leave_by,
-        leave_by_local: option.leave_by_local,
-        leave_no_earlier_than: option.leave_no_earlier_than,
-        leave_in_minutes: option.leave_in_minutes,
-        verdict: option.verdict,
-        stops: option.stops,
-        by_request: option.by_request,
-        route: option.route,
+      ).toEqual({ arrives_at: expected.arrives_at, makeable: expected.makeable, stops: expected.stops, by_request: expected.by_request, route: expected.route });
+    }
+    // The sailing the page asks you to check is the first the server marks as one you could still make.
+    const firstMakeable = leave.data.expected_sailings.find((s: any) => s.makeable)?.departs_at;
+    expect(app.headline ? formatIso(app.headline.departure) : undefined, context).toBe(firstMakeable);
+
+    // Confirmed: the same sum, from a departure the file lists and from one seven minutes later that it does not.
+    for (const departure of app.headline ? [app.headline.departure, new Date(app.headline.departure.getTime() + 7 * 60_000)] : []) {
+      const local = localDateOf(departure);
+      const [hour, minute] = formatClock(departure).split(":").map(Number) as [number, number];
+      // A wall time that happens twice, or not at all, on the night the clocks changed cannot be asked for by clock.
+      if (wallTimeToInstant(local, hour, minute).getTime() !== departure.getTime()) continue;
+      const confirmed = await call(ask.at, "leave_by", { ...args, date: formatDate(local), sailing_time: formatClock(departure), confirmed_with_operator: true });
+      const mine = answer(site, { ...q, date: local, confirmed: [departure.getTime()] }, ask.at);
+      if (mine.kind === "outside-window") {
+        expect(confirmed.isError, context).toBe(true);
+        continue;
+      }
+      if (mine.kind !== "ok") throw new Error(`the app has no answer for ${context}`);
+      const row = mine.upcoming.find((r) => r.departure.getTime() === departure.getTime());
+      if (!row) {
+        // Already gone by the app's clock. The server still does the sum, and says it is too late.
+        expect(departure.getTime(), context).toBeLessThan(ask.at.getTime());
+        expect(confirmed.data.plan.verdict, context).toBe("too_late");
+        continue;
+      }
+      expect(confirmed.isError, `${context}\n${confirmed.text}`).toBe(false);
+      expect(row.confirmed, context).toBe(true);
+      expect(confirmed.data.status, context).toBe("confirmed");
+      expect(confirmed.data.plan, context).toEqual({
+        departs_at: formatIso(row.departure),
+        departs_local: formatClock(row.departure),
+        local_date: formatDate(row.localDate),
+        in_feed: row.sailing !== undefined,
+        arrives_at: row.sailing ? formatIso(row.sailing.arrival) : null,
+        check_in_closes_at: formatIso(row.checkInCloses),
+        leave_by: formatIso(row.by),
+        leave_by_local: formatClock(row.by),
+        leave_no_earlier_than: row.earliest ? formatIso(row.earliest) : null,
+        leave_in_minutes: row.leaveIn,
+        verdict: row.verdict,
       });
     }
-    // The sailing in the big type is the one the server recommends.
-    const recommended = leave.data.recommended === null ? undefined : leave.data.options[leave.data.recommended].departs_at;
-    expect(app.headline ? formatIso(app.headline.sailing.departure) : undefined, context).toBe(recommended);
   }
 
   // The day's list is the server's list for that day.
@@ -149,13 +173,13 @@ async function compare(call: Awaited<ReturnType<typeof serverFor>>, site: Feed, 
   const list = await call(ask.at, "next_sailings", { from: ask.pair.from, to: ask.pair.to, date: day, limit: 40 });
   expect(list.isError, context).toBe(false);
   expect(
-    app.rows.slice(0, 40).map((r) => [formatIso(r.sailing.departure), formatIso(r.sailing.arrival)]),
+    app.rows.slice(0, 40).map((r) => [formatIso(r.departure), r.sailing && formatIso(r.sailing.arrival)]),
     context,
-  ).toEqual(list.data.sailings.map((s: any) => [s.departs_at, s.arrives_at]));
+  ).toEqual(list.data.expected_sailings.map((s: any) => [s.departs_at, s.arrives_at]));
   if (ask.date === undefined) {
     // And with no date, the server's "next few from now" is the top of the app's list.
     const next = await call(ask.at, "next_sailings", { from: ask.pair.from, to: ask.pair.to });
-    expect(app.upcoming.slice(0, 5).map((r) => formatIso(r.sailing.departure)), context).toEqual(next.data.sailings.map((s: any) => s.departs_at));
+    expect(app.upcoming.slice(0, 5).map((r) => formatIso(r.departure)), context).toEqual(next.data.expected_sailings.map((s: any) => s.departs_at));
   }
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "Make the Ferry (unofficial)",
   "short_name": "Make the Ferry",
-  "description": "When to leave to make a BC ferry, worked back from the published schedule. Unofficial. Schedules only.",
+  "description": "When to leave to make a BC ferry, worked back from a sailing you have checked with BC Ferries. Unofficial.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -31,7 +31,14 @@ const valid = [
   ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 40, has_booking: true, ...day }],
   ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 12.5, travel_mode: "foot", buffer_minutes: 0, ...day }],
   ["leave_by", { from: "horseshoe bay", to: "langdale", drive_minutes: 25, cutoff_minutes: 20, ...day }],
-  ...(live ? [] : [["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 40, date: "2027-01-07", sailing_time: "15:00" }]]),
+  ...(live
+    ? []
+    : [
+        ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 40, date: "2027-01-07", sailing_time: "15:00" }],
+        // Confirmed with the operator: one the file lists, and one it does not.
+        ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 40, date: "2027-01-07", sailing_time: "15:00", confirmed_with_operator: true }],
+        ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 40, date: "2027-01-07", sailing_time: "12:00", confirmed_with_operator: true }],
+      ]),
 ];
 // Expected failures. They must come back as isError results with text, not as protocol errors.
 const refused = [
@@ -39,6 +46,7 @@ const refused = [
   ["next_sailings", { from: "tsawwassen", date: "1999-01-01" }],
   ["leave_by", { from: "narnia", to: "swartz bay", drive_minutes: 10 }],
   ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: -5 }],
+  ["leave_by", { from: "tsawwassen", to: "swartz bay", drive_minutes: 40, confirmed_with_operator: true }],
   // A misspelled parameter. 0.1.0 ignored it and returned every terminal.
   ["list_terminals", { qeury: "nanaimo" }],
 ];

@@ -3,9 +3,15 @@
  *
  * The operator publishes these per terminal, and they differ. There is no
  * feed for them. The figures below were transcribed by hand from the
- * operator's terminal pages, each with the date of the copy that was read.
- * They are a starting point with a paper trail, not live data, and the tool
- * output says so every time it uses one.
+ * operator's site, each with the page and the date it was read. They are a
+ * starting point with a paper trail, not live data, and the tool output says
+ * so every time it uses one.
+ *
+ * All of them were read again on 24 December 2026, on the operator's schedule
+ * page for a route, which repeats the departure terminal's check-in rules.
+ * Six terminals had not changed. Bowen Island, Port Hardy and Prince Rupert
+ * were added: the last two close 90 minutes before departure with a booking,
+ * where the fallback below would have said 30.
  */
 
 export type TravelMode = "vehicle" | "foot";
@@ -43,12 +49,13 @@ interface TerminalRules {
 }
 
 const PAGES = "https://www.bcferries.com/travel-boarding/terminal-directions-parking-food";
+const SCHEDULES = "https://www.bcferries.com/routes-fares/schedules/seasonal";
 
 /** First matching entry wins, so specific destinations go before general ones. */
 const RULES: readonly TerminalRules[] = [
   {
-    sourceUrl: `${PAGES}/vancouver-tsawwassen/TSA`,
-    asRead: "2026-03-03",
+    sourceUrl: `${SCHEDULES}/TSA-SWB`,
+    asRead: "2026-12-24",
     entries: [
       { from: /tsawwassen/i, to: /swartz bay|duke point|departure bay/i, booking: true, opens: 60, closes: 30 },
       // Everything else from Tsawwassen is the Southern Gulf Islands.
@@ -59,8 +66,8 @@ const RULES: readonly TerminalRules[] = [
     ],
   },
   {
-    sourceUrl: `${PAGES}/victoria-swartz-bay/SWB`,
-    asRead: "2026-05-19",
+    sourceUrl: `${SCHEDULES}/TSA-SWB`,
+    asRead: "2026-12-24",
     entries: [
       { from: /swartz bay/i, to: /tsawwassen/i, booking: true, opens: 60, closes: 30 },
       { from: /swartz bay/i, booking: false, mode: "vehicle", closes: 5 },
@@ -68,8 +75,8 @@ const RULES: readonly TerminalRules[] = [
     ],
   },
   {
-    sourceUrl: `${PAGES}/vancouver-horseshoe-bay/HSB`,
-    asRead: "2026-12-05",
+    sourceUrl: `${SCHEDULES}/HSB-NAN`,
+    asRead: "2026-12-24",
     entries: [
       { from: /horseshoe bay/i, to: /departure bay/i, booking: true, opens: 120, closes: 30 },
       {
@@ -86,17 +93,19 @@ const RULES: readonly TerminalRules[] = [
     ],
   },
   {
-    sourceUrl: `${PAGES}/nanaimo-departure-bay/NAN`,
-    asRead: "2025-12-11",
+    sourceUrl: `${SCHEDULES}/HSB-NAN`,
+    asRead: "2026-12-24",
     entries: [
+      // The page says "arrive 30 to 60 minutes prior" and, two lines on, that check-in opens 120 minutes
+      // prior. 60 is kept: arriving before check-in opens loses the booking, so the later figure is the safe one.
       { from: /departure bay/i, booking: true, opens: 60, closes: 30 },
       { from: /departure bay/i, booking: false, mode: "vehicle", closes: 5 },
       { from: /departure bay/i, booking: false, mode: "foot", closes: 10 },
     ],
   },
   {
-    sourceUrl: `${PAGES}/nanaimo-duke-point/DUK`,
-    asRead: "2025-11-30",
+    sourceUrl: `${SCHEDULES}/TSA-DUK`,
+    asRead: "2026-12-24",
     entries: [
       { from: /duke point/i, booking: true, opens: 60, closes: 30 },
       { from: /duke point/i, booking: false, mode: "vehicle", closes: 5 },
@@ -104,11 +113,25 @@ const RULES: readonly TerminalRules[] = [
     ],
   },
   {
-    sourceUrl: `${PAGES}/sunshine-coast-langdale/LNG`,
-    asRead: "2026-07-02",
+    sourceUrl: `${SCHEDULES}/HSB-LNG`,
+    asRead: "2026-12-24",
     entries: [
       { from: /langdale/i, to: /horseshoe bay/i, booking: true, opens: 60, closes: 30 },
       { from: /langdale/i, to: /horseshoe bay/i, booking: false, closes: 5 },
+    ],
+  },
+  {
+    sourceUrl: `${SCHEDULES}/HSB-BOW`,
+    asRead: "2026-12-24",
+    // Not a bookable route. With has_booking the fallback applies.
+    entries: [{ from: /bowen|snug cove/i, to: /horseshoe bay/i, booking: false, closes: 2 }],
+  },
+  {
+    sourceUrl: `${SCHEDULES}/PPH-PPR`,
+    asRead: "2026-12-24",
+    entries: [
+      { from: /port hardy|prince rupert/i, to: /port hardy|prince rupert/i, booking: true, opens: 120, closes: 90 },
+      { from: /port hardy|prince rupert/i, to: /port hardy|prince rupert/i, booking: false, closes: 20 },
     ],
   },
 ];
@@ -177,7 +200,7 @@ export function resolveCutoff(query: CutoffQuery): CutoffRule {
     basis: "typical",
     text:
       `No published cutoff on file for ${query.fromName} to ${query.toName}. Assuming ${closes} minutes, ` +
-      "which is what most major terminals publish. Smaller terminals differ: check the terminal page, or pass cutoff_minutes.",
+      "which is what most major terminals publish. Smaller and northern terminals differ, some by an hour: check the terminal page, or pass cutoff_minutes.",
     sourceUrl: PAGES,
     asRead: undefined,
     notOffered: undefined,

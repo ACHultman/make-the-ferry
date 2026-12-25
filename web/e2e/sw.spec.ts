@@ -1,4 +1,4 @@
-import { big, controlled, expect, open, sailings, settled, test } from "./fixtures.js";
+import { controlled, leaveBy, expect, open, sailings, settled, test } from "./fixtures.js";
 
 const version = (page: import("@playwright/test").Page) => page.locator("#app-version");
 const shellCaches = (page: import("@playwright/test").Page) =>
@@ -70,7 +70,7 @@ test.describe("the service worker", () => {
     await expect(notice).toHaveAttribute("role", "status");
     // Still the old app, still working, until the person says otherwise.
     await expect(version(page)).toContainText(" a.");
-    await expect(big(page)).toHaveText("13:15");
+    await leaveBy(page, "13:15");
     expect(await shellCaches(page)).toHaveLength(2);
 
     await Promise.all([page.waitForEvent("load"), notice.getByRole("button", { name: "Reload" }).click()]);

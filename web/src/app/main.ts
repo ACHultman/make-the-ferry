@@ -3,10 +3,18 @@
  *
  * Every time shown here comes from core/view.ts, which calls the MCP server's
  * own schedule and cutoff code. This file decides nothing about ferries.
+ *
+ * One rule does live here, because it is about what is drawn: a time to leave
+ * is shown only for a sailing the person has said they checked with BC
+ * Ferries. Until then the page shows what the schedule file expects, what was
+ * found when that file was compared with the operator's site, and a link to
+ * the operator's page for the route.
  */
+import { ACCURACY, type AccuracyNote, accuracyNote } from "../../../src/accuracy.js";
 import type { TravelMode } from "../../../src/cutoffs.js";
+import { type HolidayWarning, holidayWarning } from "../../../src/holidays.js";
 import { CAVEAT_NO_BOOKING } from "../../../src/plan.js";
-import type { Terminal } from "../../../src/schedule.js";
+import { type Terminal, destinationsFrom } from "../../../src/schedule.js";
 import {
   type LocalDate,
   addDays,
@@ -18,9 +26,12 @@ import {
   formatIso,
   localDateOf,
   offsetMinutes,
+  parseClock,
   parseDate,
+  wallTimeToInstant,
 } from "../../../src/time.js";
-import { type Link, type Trust, assessTrust, formatAge, holidayTrust } from "../core/freshness.js";
+import { CONFIRMED_KEY, type Confirmation, parseConfirmed, pruneConfirmed, withConfirmed, withoutConfirmed } from "../core/confirmed.js";
+import { type Link, type Trust, assessTrust, formatAge } from "../core/freshness.js";
 import {
   DEFAULTS,
   MAX_BUFFER,
@@ -95,6 +106,11 @@ interface State {
   applyUpdate: (() => void) | undefined;
   /** Set when there is no schedule at all and the site cannot be reached. */
   failed: boolean;
+  /** Sailings the person has said they checked with BC Ferries. */
+  confirmed: Confirmation[];
+  /** Whether the form for a time the file does not list is open, and what is wrong with what was typed. */
+  otherOpen: boolean;
+  otherError: string;
 }
 
 function loadSettings(): Settings {
@@ -102,6 +118,14 @@ function loadSettings(): Settings {
     return parseSettings(localStorage.getItem(STORAGE_KEY));
   } catch {
     return DEFAULTS;
+  }
+}
+
+function loadConfirmed(): Confirmation[] {
+  try {
+    return parseConfirmed(localStorage.getItem(CONFIRMED_KEY), Date.now());
+  } catch {
+    return [];
   }
 }
 
@@ -116,6 +140,9 @@ const state: State = {
   tooOld: false,
   applyUpdate: undefined,
   failed: false,
+  confirmed: loadConfirmed(),
+  otherOpen: false,
+  otherError: "",
 };
 
 let lastSignature = "";
@@ -126,6 +153,18 @@ function update(patch: Partial<Settings>): void {
     localStorage.setItem(STORAGE_KEY, serializeSettings(state.settings));
   } catch {
     // Private mode or a full disk. The choice holds until the tab closes.
+  }
+  render();
+}
+
+function setConfirmed(list: Confirmation[]): void {
+  state.confirmed = list;
+  try {
+    // Nothing to keep, nothing kept.
+    if (list.length === 0) localStorage.removeItem(CONFIRMED_KEY);
+    else localStorage.setItem(CONFIRMED_KEY, JSON.stringify(list));
+  } catch {
+    // Private mode or a full disk. The confirmation holds until the tab closes.
   }
   render();
 }
@@ -167,6 +206,8 @@ function currentRoute(): RoutePair | undefined {
 
 function chooseRoute(route: RoutePair): void {
   state.selected = undefined;
+  state.otherOpen = false;
+  state.otherError = "";
   update({ route });
 }
 
@@ -283,6 +324,7 @@ function question(route: RoutePair): Parameters<typeof answer>[1] {
     bufferMinutes: s.bufferMinutes,
     cutoffMinutes: s.cutoffMinutes,
     selectedDeparture: state.selected,
+    confirmed: state.confirmed.filter((c) => c.from === route.from && c.to === route.to).map((c) => c.at),
   };
 }
 
@@ -304,10 +346,93 @@ function warning(title: string, detail: string, link?: { href: string; text: str
 }
 
 function sailingPhrase(row: Row, today: LocalDate): string {
-  return `the ${clockOn(row.sailing.departure, today)} sailing`;
+  return `the ${clockOn(row.departure, today)} sailing`;
 }
 
-function renderAnswer(ans: Answer | undefined, trust: Trust | undefined, now: Date): void {
+/** What comparing the schedule file with the operator's site found for the route on show. */
+function noteFor(ans: Answer | undefined, now: Date): AccuracyNote | undefined {
+  if (!state.loaded || ans?.kind !== "ok") return undefined;
+  const routes = destinationsFrom(state.loaded.feed, ans.from).get(ans.to.id)?.routes ?? [];
+  return accuracyNote(ans.from.id, ans.to.id, routes, state.loaded.feed.info.version, localDateOf(now));
+}
+
+/** The link that is always next to the answer: the operator's page for this route, or its list of schedules. */
+function checkLink(note: AccuracyNote, again: boolean): HTMLElement {
+  return h(
+    "p",
+    { class: "check" },
+    h("a", { id: "check-link", href: note.link.url, rel: "noopener noreferrer" }, again ? "Check this sailing with BC Ferries again" : "Check this sailing with BC Ferries"),
+    note.link.exact ? " Their schedule for this route. Pick the date there." : " Their list of schedules. Pick this route and the date there.",
+  );
+}
+
+function record(note: AccuracyNote): HTMLElement {
+  return h(
+    "p",
+    { class: `record ${note.record}`, id: "record" },
+    note.finding,
+    " ",
+    h("a", { href: ACCURACY.reportUrl, rel: "noopener noreferrer" }, "How I checked"),
+    ".",
+  );
+}
+
+function confirmation(ans: Extract<Answer, { kind: "ok" }>, row: Row): Confirmation {
+  return { from: ans.from.id, to: ans.to.id, at: row.departure.getTime() };
+}
+
+/** For a sailing BC Ferries lists and the schedule file does not: the person types the time they read. */
+function otherTime(ans: Extract<Answer, { kind: "ok" }>, typed: string): Child[] {
+  if (!state.otherOpen) {
+    const open = h("button", { type: "button", class: "link-button", id: "other-open" }, "BC Ferries shows a different time");
+    open.addEventListener("click", () => {
+      state.otherOpen = true;
+      state.otherError = "";
+      render();
+      $("other-time").focus();
+    });
+    return [h("p", {}, open)];
+  }
+  const input = h("input", { id: "other-time", type: "time", required: true, autocomplete: "off", "aria-describedby": state.otherError ? "other-error" : undefined });
+  input.value = typed;
+  const cancel = h("button", { type: "button", id: "other-cancel" }, "Cancel");
+  cancel.addEventListener("click", () => {
+    state.otherOpen = false;
+    state.otherError = "";
+    render();
+    $("answer").focus();
+  });
+  const form = h(
+    "form",
+    { id: "other-form", class: "other-form" },
+    h("label", { for: "other-time" }, `Departure time on BC Ferries’ page for ${formatDay(ans.date)}`),
+    h("div", { class: "row" }, input, h("button", { type: "submit" }, "Use this time"), cancel),
+    state.otherError ? h("p", { id: "other-error", class: "field-error", role: "alert" }, state.otherError) : undefined,
+  );
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const clock = parseClock(input.value);
+    if (!clock) {
+      state.otherError = "Enter the departure time as it is on BC Ferries’ page, for example 12:00.";
+      render();
+      return;
+    }
+    const at = wallTimeToInstant(ans.date, clock.hour, clock.minute);
+    if (at.getTime() < Date.now()) {
+      state.otherError = "That time has already passed. Pick a later day below if it is for another date.";
+      render();
+      return;
+    }
+    state.otherOpen = false;
+    state.otherError = "";
+    state.selected = at.getTime();
+    setConfirmed(withConfirmed(state.confirmed, { from: ans.from.id, to: ans.to.id, at: at.getTime() }, Date.now()));
+    $("answer").focus();
+  });
+  return [form];
+}
+
+function renderAnswer(ans: Answer | undefined, trust: Trust | undefined, holiday: HolidayWarning | undefined, note: AccuracyNote | undefined, now: Date): void {
   const body = $("answer-body");
   const today = localDateOf(now);
 
@@ -323,7 +448,7 @@ function renderAnswer(ans: Answer | undefined, trust: Trust | undefined, now: Da
     return;
   }
   if (trust.blocked) {
-    body.replaceChildren(warning(trust.title, trust.detail));
+    body.replaceChildren(warning(trust.title, trust.detail, { href: SCHEDULES_URL, text: "Schedules at bcferries.com" }));
     return;
   }
   if (!ans || ans.kind === "no-route") {
@@ -344,6 +469,8 @@ function renderAnswer(ans: Answer | undefined, trust: Trust | undefined, now: Da
   const nodes: Child[] = [];
   const s = state.settings;
   const row = ans.headline;
+  // What is half typed into the form survives a redraw.
+  const typed = (document.getElementById("other-time") as HTMLInputElement | null)?.value ?? "";
 
   if (ans.rule.notOffered) {
     nodes.push(
@@ -354,67 +481,111 @@ function renderAnswer(ans: Answer | undefined, trust: Trust | undefined, now: Da
     return;
   }
 
+  // An old copy or a wrong clock is said first, whatever follows.
+  if (trust.loud) nodes.push(warning(trust.title, trust.detail));
+  if (holiday) nodes.push(warning(holiday.title, holiday.detail));
+  const lead = h("p", { class: "lead", id: "lead" }, "Leave ", h("strong", {}, formatDuration(ans.lead)), " before the sailing you confirm.");
+  const sum = `Departure, minus ${ans.rule.closesMinutes} min check-in cutoff, minus ${s.travelMinutes} min travel, minus ${s.bufferMinutes} min buffer.`;
+
   if (!row) {
     nodes.push(
-      h("p", { class: "kicker" }, "Nothing to aim for"),
-      h("p", {}, `Nothing is scheduled from ${ans.from.name} to ${ans.to.name} in the two weeks from ${formatDay(ans.date)}.`),
+      h("p", { class: "kicker" }, "Nothing listed"),
+      h("p", {}, `The schedule file lists nothing from ${ans.from.name} to ${ans.to.name} in the two weeks from ${formatDay(ans.date)}. That does not mean nothing sails.`),
+      note && record(note),
+      note && checkLink(note, false),
+      lead,
+      ...otherTime(ans, typed),
     );
     body.replaceChildren(...present(nodes));
     return;
   }
 
-  const byDay = dayWord(localDateOf(row.by), today);
-  const arrival = `Arrives ${ans.to.name} ${clockOn(row.sailing.arrival, localDateOf(row.sailing.departure))}.`;
-
-  if (trust.loud) {
-    // Stale data or a wrong clock: the warning takes the place of the big type.
+  if (!row.confirmed) {
+    // No time to leave here. The file has been wrong about real sailings, so the number waits for the person.
+    const confirm = h("button", { type: "button", class: "confirm", id: "confirm" }, `I checked. The ${clockOn(row.departure, today)} is sailing`);
+    confirm.addEventListener("click", () => {
+      setConfirmed(withConfirmed(state.confirmed, confirmation(ans, row), Date.now()));
+      $("answer").focus();
+    });
     nodes.push(
-      warning(trust.title, trust.detail, trust.level === "holiday" ? { href: SCHEDULES_URL, text: "Schedules at bcferries.com" } : undefined),
+      h("p", { class: "kicker unconfirmed" }, "Not confirmed"),
       h(
         "p",
-        { class: "demoted" },
-        trust.level === "clock" ? "By your device's clock: " : trust.level === "holiday" ? "If the ordinary timetable is running: " : "If the schedule has not changed: ",
-        row.verdict === "too_late" ? "you needed to leave by " : "leave by ",
-        time(row.by, clockOn(row.by, today)),
-        ` for ${sailingPhrase(row, today)}.`,
+        { class: "expected" },
+        "The schedule file expects a ",
+        h("strong", {}, time(row.departure, clockOn(row.departure, today))),
+        ` sailing from ${ans.from.name}.`,
+        row.verdict === "too_late" ? " If it runs as listed, it is too late to make." : "",
       ),
+      note && record(note),
+      lead,
+      note && checkLink(note, false),
+      h("p", {}, confirm),
+      ...otherTime(ans, typed),
+      h("p", { class: "working" }, sum),
     );
-  } else if (row.verdict === "too_late") {
-    nodes.push(
-      h("p", { class: "kicker late" }, `Too late for ${sailingPhrase(row, today)}`),
-      h("p", { class: "big late" }, h("s", {}, time(row.by, formatClock(row.by)))),
-      h("p", { class: "count" }, "You needed to leave by then. That was ", h("span", { id: "count", role: "timer" }, ""), " ago."),
-    );
+    if (!s.hasBooking && s.mode === "vehicle") nodes.push(h("p", { class: "caveat" }, CAVEAT_NO_BOOKING));
   } else {
+    const byDay = dayWord(localDateOf(row.by), today);
+    if (trust.level === "clock") {
+      // The sum is right. The countdown would not be, so the big type stays away.
+      nodes.push(
+        h(
+          "p",
+          { class: "demoted" },
+          "By your device's clock: ",
+          row.verdict === "too_late" ? "you needed to leave by " : "leave by ",
+          time(row.by, clockOn(row.by, today)),
+          ` for ${sailingPhrase(row, today)}.`,
+        ),
+      );
+    } else if (row.verdict === "too_late") {
+      nodes.push(
+        h("p", { class: "kicker late" }, `Too late for ${sailingPhrase(row, today)}`),
+        h("p", { class: "big late" }, h("s", {}, time(row.by, formatClock(row.by)))),
+        h("p", { class: "count" }, "You needed to leave by then. That was ", h("span", { id: "count", role: "timer" }, ""), " ago."),
+      );
+    } else {
+      nodes.push(
+        h("p", { class: `kicker ${row.verdict === "leave_now" ? "now" : ""}` }, row.verdict === "leave_now" ? "Leave now" : "Leave by", byDay ? ` · ${byDay}` : ""),
+        h("p", { class: "big" }, time(row.by, formatClock(row.by))),
+        h(
+          "p",
+          { class: "count" },
+          row.verdict === "leave_now" ? "" : "in ",
+          h("span", { id: "count", role: "timer" }, ""),
+          row.verdict === "leave_now" ? " to spare" : "",
+        ),
+      );
+    }
+    const sailing = row.sailing;
     nodes.push(
-      h("p", { class: `kicker ${row.verdict === "leave_now" ? "now" : ""}` }, row.verdict === "leave_now" ? "Leave now" : "Leave by", byDay ? ` · ${byDay}` : ""),
-      h("p", { class: "big" }, time(row.by, formatClock(row.by))),
       h(
         "p",
-        { class: "count" },
-        row.verdict === "leave_now" ? "" : "in ",
-        h("span", { id: "count", role: "timer" }, ""),
-        row.verdict === "leave_now" ? " to spare" : "",
+        { class: "for" },
+        "To make ",
+        h("strong", {}, sailingPhrase(row, today)),
+        ` from ${ans.from.name}, which you checked with BC Ferries. `,
+        sailing
+          ? `The schedule file expects it at ${ans.to.name} at ${clockOn(sailing.arrival, localDateOf(row.departure))}.`
+          : "The schedule file does not list it, so there is no arrival time here.",
+        sailing && sailing.stops.length > 0 ? ` Via ${sailing.stops.map((t) => t.name).join(", ")}.` : "",
+        sailing?.byRequest ? " This call is by request: phone the operator." : "",
       ),
     );
+    if (row.earliest && row.verdict !== "too_late") {
+      nodes.push(h("p", { class: "for" }, `Not before ${clockOn(row.earliest, today)}, or you arrive before check-in opens.`));
+    }
+    const undo = h("button", { type: "button", class: "link-button", id: "unconfirm" }, "I have not checked it");
+    undo.addEventListener("click", () => {
+      if (!row.sailing) state.selected = undefined;
+      setConfirmed(withoutConfirmed(state.confirmed, confirmation(ans, row)));
+      $("answer").focus();
+    });
+    nodes.push(note && checkLink(note, true), h("p", { class: "working" }, working(row, ans.rule, s.travelMinutes, s.bufferMinutes)));
+    if (!s.hasBooking && s.mode === "vehicle") nodes.push(h("p", { class: "caveat" }, CAVEAT_NO_BOOKING));
+    nodes.push(h("p", {}, undo), ...otherTime(ans, typed));
   }
-
-  nodes.push(
-    h(
-      "p",
-      { class: "for" },
-      "To make ",
-      h("strong", {}, sailingPhrase(row, today)),
-      ` from ${ans.from.name}. ${arrival}`,
-      row.sailing.stops.length > 0 ? ` Via ${row.sailing.stops.map((t) => t.name).join(", ")}.` : "",
-      row.sailing.byRequest ? " This call is by request: phone the operator." : "",
-    ),
-  );
-  if (row.earliest && row.verdict !== "too_late") {
-    nodes.push(h("p", { class: "for" }, `Not before ${clockOn(row.earliest, today)}, or you arrive before check-in opens.`));
-  }
-  nodes.push(h("p", { class: "working" }, working(row, ans.rule, s.travelMinutes, s.bufferMinutes)));
-  if (!s.hasBooking && s.mode === "vehicle") nodes.push(h("p", { class: "caveat" }, CAVEAT_NO_BOOKING));
   if (ans.picked) {
     const next = h("button", { type: "button", class: "link-button" }, "Show the next sailing I can make instead");
     next.addEventListener("click", () => {
@@ -429,7 +600,7 @@ function renderAnswer(ans: Answer | undefined, trust: Trust | undefined, now: Da
 
 function renderCountdown(ans: Answer | undefined, now: Date): void {
   const node = document.getElementById("count");
-  if (!node || ans?.kind !== "ok" || !ans.headline) return;
+  if (!node || ans?.kind !== "ok" || !ans.headline?.confirmed) return;
   const delta = ans.headline.by.getTime() - now.getTime();
   setText(node, formatCountdown(Math.abs(delta)));
 }
@@ -446,48 +617,55 @@ function renderSailings(ans: Answer | undefined, trust: Trust | undefined, now: 
     return;
   }
   const where = `${ans.from.name} to ${ans.to.name}, ${ans.isToday ? "today" : dayWord(ans.date, today) || formatDay(ans.date)} (${formatDay(ans.date)}).`;
-  const unconfirmed =
-    trust.level === "holiday"
-      ? " These are the ordinary weekly times. Around a holiday the real ones can differ."
-      : trust.loud
-        ? " These times are from an old or unverifiable copy of the schedule."
-        : "";
+  const old = trust.loud ? " This copy of the file is old or cannot be checked." : "";
   setText(
     note,
     ans.rows.length === 0
-      ? `${where} ${ans.isToday ? "Nothing more is scheduled today." : "Nothing is scheduled that day."}${unconfirmed}`
-      : `${where} ${ans.isToday ? "From now." : "The whole day."} Pick one to aim for it.${unconfirmed}`,
+      ? `${where} ${ans.isToday ? "The schedule file lists nothing more today." : "The schedule file lists nothing that day."} That does not mean nothing sails.${old}`
+      : `${where} ${ans.isToday ? "From now." : "The whole day."} From the schedule file: expected, not confirmed. Pick one to aim for it.${old}`,
   );
 
   list.replaceChildren(
     ...ans.rows.map((row) => {
-      const departure = row.sailing.departure.getTime();
-      const isHeadline = ans.headline?.sailing.departure.getTime() === departure;
-      const minutes = Math.floor((row.sailing.arrival.getTime() - departure) / 60_000);
+      const departure = row.departure.getTime();
+      const isHeadline = ans.headline?.departure.getTime() === departure;
+      const sailing = row.sailing;
+      // A time to leave only where the person has confirmed the sailing.
       const verdict = ans.rule.notOffered
         ? "reservation required"
-        : row.verdict === "too_late"
-          ? "too late to make"
-          : row.verdict === "leave_now"
-            ? `leave now, by ${clockOn(row.by, today)}`
-            : `leave by ${clockOn(row.by, today)}`;
+        : !row.confirmed
+          ? row.verdict === "too_late"
+            ? "expected, too late to make"
+            : "expected, not checked"
+          : row.verdict === "too_late"
+            ? "confirmed, too late to make"
+            : row.verdict === "leave_now"
+              ? `confirmed, leave now, by ${clockOn(row.by, today)}`
+              : `confirmed, leave by ${clockOn(row.by, today)}`;
       const button = h(
         "button",
         {
           type: "button",
-          class: `sailing ${row.verdict}${trust.loud ? " unconfirmed" : ""}`,
+          class: `sailing ${row.verdict} ${row.confirmed ? "confirmed" : "expected"}${trust.loud ? " old" : ""}`,
           "aria-pressed": String(ans.picked && isHeadline),
           "data-departure": String(departure),
         },
-        h("span", { class: "sailing-time" }, time(row.sailing.departure, formatClock(row.sailing.departure))),
+        h("span", { class: "sailing-time" }, time(row.departure, formatClock(row.departure))),
         h(
           "span",
           { class: "sailing-detail" },
-          `arrives ${clockOn(row.sailing.arrival, row.localDate)}, ${formatDuration(minutes)}`,
-          row.sailing.stops.length > 0 ? `, via ${row.sailing.stops.map((t) => t.name).join(", ")}` : "",
-          row.sailing.byRequest ? ", by request" : "",
+          sailing
+            ? `arrives ${clockOn(sailing.arrival, row.localDate)}, ${formatDuration(Math.floor((sailing.arrival.getTime() - departure) / 60_000))}`
+            : "the time you read on BC Ferries’ page. Not in the schedule file",
+          sailing && sailing.stops.length > 0 ? `, via ${sailing.stops.map((t) => t.name).join(", ")}` : "",
+          sailing?.byRequest ? ", by request" : "",
         ),
-        h("span", { class: "sailing-verdict" }, verdict, isHeadline && !ans.picked ? h("span", { class: "tag" }, "next you can make") : false),
+        h(
+          "span",
+          { class: "sailing-verdict" },
+          verdict,
+          isHeadline && !ans.picked ? h("span", { class: "tag" }, row.confirmed ? "next you can make" : "next, if it runs") : false,
+        ),
       );
       button.addEventListener("click", (event) => {
         state.selected = state.selected === departure ? undefined : departure;
@@ -566,7 +744,6 @@ function renderData(trust: Trust | undefined): void {
       `. ${source.license ? `Licence as stated in the feed: ${source.license}.` : "The feed states no licence."} ` +
         "The times here are worked out from that file by a build that runs a few times a day. Your browser never contacts BC Ferries or the feed's host.",
     );
-    $("holiday-note").hidden = loaded.index.hasExceptions;
   }
 }
 
@@ -632,8 +809,20 @@ function render(): void {
     : undefined;
   const ans = loaded && route ? answer(loaded.feed, question(route), now) : undefined;
   // The day being looked at, and the day of the sailing in the big type, which after the last boat is tomorrow.
-  const shown = [state.date ?? today, ...(ans?.kind === "ok" && ans.headline ? [localDateOf(ans.headline.sailing.departure)] : [])];
-  const trust = measured && loaded ? holidayTrust(measured, loaded.index.hasExceptions, shown) : measured;
+  const shown = [state.date ?? today, ...(ans?.kind === "ok" && ans.headline ? [localDateOf(ans.headline.departure)] : [])];
+  const trust = measured;
+  const holiday = ans?.kind === "ok" && !trust?.blocked ? holidayWarning(shown) : undefined;
+  const note = noteFor(ans, now);
+  // Confirmations of sailings long gone are dropped, here and in storage.
+  if (state.confirmed.some((c) => c.at < now.getTime() - 6 * 3_600_000)) {
+    state.confirmed = pruneConfirmed(state.confirmed, now.getTime());
+    try {
+      if (state.confirmed.length === 0) localStorage.removeItem(CONFIRMED_KEY);
+      else localStorage.setItem(CONFIRMED_KEY, JSON.stringify(state.confirmed));
+    } catch {
+      // Storage is unavailable. The list in memory is pruned all the same.
+    }
+  }
   // A picked sailing that has left is gone from the list. Stop aiming for it.
   if (ans?.kind === "ok" && state.selected !== undefined && !ans.picked) state.selected = undefined;
 
@@ -649,6 +838,12 @@ function render(): void {
     trust?.level,
     trust?.title,
     trust?.detail,
+    holiday?.title,
+    holiday?.detail,
+    note?.finding,
+    note?.link.url,
+    state.otherOpen,
+    state.otherError,
     formatDate(today),
     state.settings.travelMinutes,
     state.settings.bufferMinutes,
@@ -656,7 +851,7 @@ function render(): void {
     state.settings.hasBooking,
     ans?.kind,
     ans?.kind === "ok"
-      ? [ans.from.id, ans.to.id, formatDate(ans.date), ans.rule.text, ans.rule.closesMinutes, ans.picked, ans.headline?.sailing.departure.getTime(), ans.rows.map((r) => [r.sailing.departure.getTime(), r.by.getTime(), r.verdict])]
+      ? [ans.from.id, ans.to.id, formatDate(ans.date), ans.rule.text, ans.rule.closesMinutes, ans.picked, ans.headline?.departure.getTime(), ans.headline?.confirmed, ans.lead, ans.rows.map((r) => [r.departure.getTime(), r.by.getTime(), r.verdict, r.confirmed])]
       : ans?.kind === "outside-window"
         ? formatDate(ans.date)
         : "",
@@ -664,7 +859,7 @@ function render(): void {
   ]);
   if (signature !== lastSignature) {
     lastSignature = signature;
-    renderAnswer(ans, trust, now);
+    renderAnswer(ans, trust, holiday, note, now);
     renderSailings(ans, trust, now);
     if (ans?.kind === "ok") {
       const rule = ans.rule;
@@ -674,14 +869,14 @@ function render(): void {
           cutoffSentence(rule),
           rule.sourceUrl ? " " : "",
           rule.sourceUrl &&
-            h("a", { href: rule.sourceUrl, rel: "noopener noreferrer" }, rule.basis === "terminal" ? "The terminal page at bcferries.com" : "Terminal pages at bcferries.com"),
+            h("a", { href: rule.sourceUrl, rel: "noopener noreferrer" }, rule.basis === "terminal" ? "The page at bcferries.com" : "Terminal pages at bcferries.com"),
           rule.sourceUrl ? "." : "",
         ]),
       );
       const loud = trust?.loud ?? false;
       setText(
         $("announce"),
-        trust?.blocked || ans.rule.notOffered ? "" : `${loud ? `${trust?.title}. ` : ""}${spoken(ans.headline, now)}`,
+        trust?.blocked || ans.rule.notOffered ? "" : `${loud ? `${trust?.title}. ` : ""}${holiday ? `${holiday.title}. ` : ""}${spoken(ans.headline, now, ans.lead)}`,
       );
     } else {
       setText($("cutoff-text"), "");
@@ -814,17 +1009,23 @@ function wire(): void {
   $("day-today").addEventListener("click", () => {
     state.date = undefined;
     state.selected = undefined;
+    state.otherOpen = false;
+    state.otherError = "";
     render();
   });
   $("day-tomorrow").addEventListener("click", () => {
     state.date = addDays(localDateOf(new Date()), 1);
     state.selected = undefined;
+    state.otherOpen = false;
+    state.otherError = "";
     render();
   });
   const date = $<HTMLInputElement>("date");
   date.addEventListener("change", () => {
     state.date = parseDate(date.value);
     state.selected = undefined;
+    state.otherOpen = false;
+    state.otherError = "";
     render();
   });
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatDate } from "../../src/time.js";
-import { assessTrust, holidayTrust } from "../src/core/freshness.js";
-import { holidayNear, holidaysIn } from "../../src/holidays.js";
+import { holidayWarning, holidaysIn } from "../../src/holidays.js";
 
 const d = (text: string) => {
   const [year, month, day] = text.split("-").map(Number) as [number, number, number];
@@ -38,62 +37,40 @@ describe("BC public holidays", () => {
   });
 });
 
-describe("holidayNear", () => {
-  it("covers every day of the operator's holiday timetables seen so far", () => {
+describe("the holiday warning, as the page uses it", () => {
+  it("covers every day of the operator's holiday timetables on record", () => {
     const periods = [
-      ["2026-12-24", "2026-12-30"],
+      ["2026-12-17", "2026-12-30"],
       ["2027-02-11", "2027-02-16"],
       ["2027-03-24", "2027-03-31"],
     ] as const;
     for (const [from, to] of periods) {
       for (let at = new Date(`${from}T12:00:00Z`); at <= new Date(`${to}T12:00:00Z`); at = new Date(at.getTime() + 86_400_000)) {
         const day = at.toISOString().slice(0, 10);
-        expect(holidayNear(d(day)), day).toBeDefined();
+        expect(holidayWarning([d(day)]), day).toBeDefined();
       }
     }
   });
 
-  it("names the nearest holiday", () => {
-    expect(holidayNear(d("2026-12-24"))?.name).toBe("Christmas Day");
-    expect(holidayNear(d("2026-12-30"))?.name).toBe("New Year's Day");
-    expect(holidayNear(d("2027-01-03"))?.name).toBe("New Year's Day");
-    expect(holidayNear(d("2027-02-11"))?.name).toBe("Family Day");
-  });
-
-  it("leaves ordinary weeks alone", () => {
-    for (const day of ["2027-01-05", "2027-01-14", "2027-02-10", "2027-02-19", "2027-03-10", "2026-12-20", "2027-06-10"]) {
-      expect(holidayNear(d(day)), day).toBeUndefined();
-    }
-  });
-});
-
-describe("holidayTrust", () => {
-  const data = { builtAt: "2026-12-24T19:00:00Z", validFrom: "20261126", validTo: "20270331" };
-  const now = new Date("2026-12-24T20:00:00Z");
-  const ok = assessTrust(data, now, "live");
-
-  it("is loud near a holiday when the feed carries no exceptions", () => {
-    const trust = holidayTrust(ok, false, [d("2026-12-24")]);
-    expect(trust).toMatchObject({ level: "holiday", loud: true, blocked: false });
-    expect(trust.title).toBe("Holiday week: these may not be the real times");
-    expect(trust.detail).toContain("Christmas Day");
+  it("covers New Year's Day, which is outside all of them", () => {
+    expect(holidayWarning([d("2027-01-01")])).toMatchObject({ kind: "public_holiday", holiday: "New Year's Day" });
   });
 
   it("looks at every date on show, so tomorrow's holiday counts", () => {
-    expect(holidayTrust(ok, false, [d("2027-02-10"), d("2027-02-11")]).level).toBe("holiday");
+    expect(holidayWarning([d("2027-02-10"), d("2027-02-11")])?.kind).toBe("holiday_timetable");
+    expect(holidayWarning([d("2026-12-31"), d("2027-01-01")])?.kind).toBe("public_holiday");
   });
 
-  it("says nothing when the feed does carry exceptions, or on an ordinary day", () => {
-    expect(holidayTrust(ok, true, [d("2026-12-24")])).toBe(ok);
-    expect(holidayTrust(ok, false, [d("2027-01-14")])).toBe(ok);
+  it("leaves ordinary weeks alone, including the days 0.2.1 guessed at", () => {
+    for (const day of ["2026-12-31", "2027-01-02", "2027-01-04", "2027-01-14", "2027-02-10", "2027-02-17", "2027-02-18", "2027-03-10", "2027-03-23", "2027-06-10"]) {
+      expect(holidayWarning([d(day)]), day).toBeUndefined();
+    }
   });
 
-  it("does not hide a worse problem", () => {
-    const stale = assessTrust(data, new Date("2026-12-28T20:00:00Z"), "live");
-    expect(holidayTrust(stale, false, [d("2026-12-28")])).toBe(stale);
-    const offline = assessTrust(data, now, "offline");
-    const both = holidayTrust(offline, false, [d("2026-12-24")]);
-    expect(both.level).toBe("holiday");
-    expect(both.detail).toContain("You are also offline");
+  it("has no dash in anything it says", () => {
+    for (const day of ["2026-12-24", "2026-12-25", "2027-02-12", "2027-03-26"]) {
+      const warning = holidayWarning([d(day)])!;
+      expect(`${warning.title} ${warning.detail}`).not.toMatch(/[—–]/);
+    }
   });
 });

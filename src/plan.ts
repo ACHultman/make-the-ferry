@@ -20,8 +20,8 @@ export interface LeaveInputs {
   readonly bufferMinutes: number;
 }
 
-export interface LeavePlan {
-  readonly sailing: Sailing;
+/** The sum for one departure time, whoever supplied it. */
+export interface DeparturePlan {
   /** Latest time to leave and still reach the booth before the cutoff. */
   readonly by: Date;
   /** Whole minutes from `at` until `by`, rounded down. Negative once it has passed. */
@@ -32,9 +32,15 @@ export interface LeavePlan {
   readonly verdict: Verdict;
 }
 
+export interface LeavePlan extends DeparturePlan {
+  readonly sailing: Sailing;
+}
+
 /** Said with every answer, by the server and on the page. */
 export const CAVEAT_SCHEDULE_ONLY = "Scheduled times only. No delays, cancellations, or how full a sailing is.";
 export const CAVEAT_NO_EXCEPTIONS = "This feed version carries no date-specific exceptions, so holiday changes will not show.";
+export const CAVEAT_UNCONFIRMED =
+  "Times from the schedule file are expected, not confirmed. When I compared it with BC Ferries' site on 24 December 2026 it was wrong about the busiest route on most days.";
 export const CAVEAT_NO_BOOKING = "Making the cutoff without a booking gets you into the line-up. It does not get you onto the boat.";
 
 export function minutesBetween(from: Date, to: Date): number {
@@ -42,20 +48,28 @@ export function minutesBetween(from: Date, to: Date): number {
 }
 
 export function leaveByInstant(departure: Date, inputs: LeaveInputs): Date {
-  const lead = (inputs.rule.closesMinutes + inputs.driveMinutes + inputs.bufferMinutes) * 60_000;
-  return new Date(departure.getTime() - lead);
+  return new Date(departure.getTime() - leadMinutes(inputs) * 60_000);
 }
 
-export function planLeave(sailing: Sailing, inputs: LeaveInputs, at: Date): LeavePlan {
-  const by = leaveByInstant(sailing.departure, inputs);
+/** Minutes before a departure that you have to leave: cutoff, plus the trip, plus the buffer. */
+export function leadMinutes(inputs: LeaveInputs): number {
+  return inputs.rule.closesMinutes + inputs.driveMinutes + inputs.bufferMinutes;
+}
+
+/** The sum for a departure time. The time can be one a person read off the operator's page, which the feed may not list. */
+export function planDeparture(departure: Date, inputs: LeaveInputs, at: Date): DeparturePlan {
+  const by = leaveByInstant(departure, inputs);
   const leaveIn = minutesBetween(at, by);
   const opens = inputs.rule.opensMinutes;
   return {
-    sailing,
     by,
     leaveIn,
-    earliest: opens === undefined ? undefined : new Date(sailing.departure.getTime() - (opens + inputs.driveMinutes) * 60_000),
-    checkInCloses: new Date(sailing.departure.getTime() - inputs.rule.closesMinutes * 60_000),
+    earliest: opens === undefined ? undefined : new Date(departure.getTime() - (opens + inputs.driveMinutes) * 60_000),
+    checkInCloses: new Date(departure.getTime() - inputs.rule.closesMinutes * 60_000),
     verdict: leaveIn < 0 ? "too_late" : leaveIn <= LEAVE_NOW_WITHIN_MINUTES ? "leave_now" : "on_time",
   };
+}
+
+export function planLeave(sailing: Sailing, inputs: LeaveInputs, at: Date): LeavePlan {
+  return { sailing, ...planDeparture(sailing.departure, inputs, at) };
 }

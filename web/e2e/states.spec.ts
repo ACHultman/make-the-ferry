@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page, TestInfo } from "@playwright/test";
-import { axe, big, controlled, expect, open, sailings, settled, test } from "./fixtures.js";
+import { axe, confirm, controlled, expect, leaveBy, open, sailings, settled, test } from "./fixtures.js";
 
 const SHOTS = join(dirname(fileURLToPath(import.meta.url)), "..", ".e2e", "shots");
 
@@ -23,6 +23,30 @@ for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} scheme`, () => {
     test.use({ colorScheme: scheme });
 
+    test("not confirmed: what the page opens on", async ({ page, site }, info) => {
+      await open(page, site);
+      await expect(page.locator("#answer .kicker")).toHaveText("Not confirmed");
+      await expect(confirm(page)).toBeVisible();
+      await axe(page);
+      await shoot(page, info, "not-confirmed", scheme);
+    });
+
+    test("a time BC Ferries shows and the file does not", async ({ page, site }, info) => {
+      await open(page, site);
+      await page.locator("#other-open").click();
+      await expect(page.locator("#other-time")).toBeFocused();
+      await axe(page);
+      await shoot(page, info, "other-time", scheme);
+    });
+
+    test("a route nobody has compared", async ({ page, site }, info) => {
+      await open(page, site);
+      await page.locator("#from").selectOption("port-mcneill");
+      await expect(page.locator("#record")).toHaveClass(/not_checked/);
+      await axe(page);
+      await shoot(page, info, "not-compared", scheme);
+    });
+
     test("the answer, with a favourite and a saved travel time", async ({ page, site }, info) => {
       await open(page, site);
       await page.locator("#favourite").click();
@@ -32,7 +56,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await page.getByLabel("I have a reservation").check();
       await page.locator("#cutoff-details summary").click();
-      await expect(big(page)).toHaveText("13:40");
+      await leaveBy(page, "13:40");
       await axe(page);
       await shoot(page, info, "answer", scheme);
       const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -41,6 +65,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     test("leave now", async ({ page, site }, info) => {
       await open(page, site, new Date("2027-01-14T20:11:00Z"));
+      await confirm(page).click();
       await expect(page.locator("#answer .kicker")).toHaveText("Leave now");
       await axe(page);
       await shoot(page, info, "leave-now", scheme);
@@ -49,6 +74,7 @@ for (const scheme of ["light", "dark"] as const) {
     test("too late for the one you picked", async ({ page, site }, info) => {
       await open(page, site, new Date("2027-01-14T20:20:00Z"));
       await sailings(page).first().click();
+      await confirm(page).click();
       await expect(page.locator("#answer .kicker")).toHaveText("Too late for the 14:00 sailing");
       await axe(page);
       await shoot(page, info, "too-late", scheme);
@@ -65,7 +91,7 @@ for (const scheme of ["light", "dark"] as const) {
       test.use({ variant: "holiday" });
       test("holiday week", async ({ page, site }, info) => {
         await open(page, site, new Date("2026-12-24T20:05:00Z"));
-        await expect(page.locator("#answer .warning-title")).toHaveText("Holiday week: these may not be the real times");
+        await expect(page.locator("#answer .warning-title")).toHaveText("Holiday timetable: this list is probably wrong");
         await axe(page);
         await shoot(page, info, "holiday", scheme);
       });

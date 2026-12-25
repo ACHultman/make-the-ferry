@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ACHultman/make-the-ferry",
   "title": "Make the Ferry",
-  "description": "BC ferry schedules: next sailings, and when to leave the house to make one. Unofficial.",
-  "version": "0.2.1",
+  "description": "BC ferries: expected sailings, and when to leave for one you have confirmed. Unofficial.",
+  "version": "0.3.0",
   "websiteUrl": "https://github.com/ACHultman/make-the-ferry#install",
   "repository": {
     "url": "https://github.com/ACHultman/make-the-ferry",
@@ -13,8 +13,8 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ACHultman/make-the-ferry/releases/download/v0.2.1/make-the-ferry-0.2.1.mcpb",
-      "version": "0.2.1",
+      "identifier": "https://github.com/ACHultman/make-the-ferry/releases/download/v0.3.0/make-the-ferry-0.3.0.mcpb",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       }

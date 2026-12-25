@@ -16,6 +16,20 @@ name: Site
 #      already open. It is closed by the next run that succeeds.
 # If the live schedule cannot be copied either, nothing is deployed and the
 # site stays exactly as it was.
+#
+# A feed that downloads and parses can still be the wrong feed. Every run also
+# checks its dates (web/tools/watch.ts):
+#   - its last day is within 14 days, or
+#   - BC Ferries' next timetable starts within 14 days and the feed is still
+#     the old version, or stops short of it.
+# Either one is deployed all the same, since it is the newest there is, and
+# then turns the run red and goes in the data-pipeline issue.
+#
+# And a feed version that nobody has compared with BC Ferries' own site
+# (src/accuracy.ts, docs/accuracy.md) opens a second issue, labelled
+# accuracy-check. The run stays green: the page already says nobody has
+# checked, and the comparison is a person's job. BC Ferries' robots.txt
+# disallows its schedule pages to robots, so this workflow never reads them.
 on:
   workflow_call:
   workflow_dispatch:
@@ -53,6 +67,8 @@ jobs:
       data: ${{ steps.result.outputs.data }}
       reason: ${{ steps.result.outputs.reason }}
       build: ${{ steps.result.outputs.build }}
+      problem: ${{ steps.watch.outputs.problem }}
+      unchecked: ${{ steps.watch.outputs.unchecked }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -112,6 +128,11 @@ jobs:
           test "$data" != "none"
           # Whatever the steps above reported, nothing goes out without a schedule in it.
           test -s web/site/data/index.json
+      - name: Watch the feed's dates, and whether anyone has compared this version
+        id: watch
+        working-directory: web
+        run: |
+          node tools/run.mjs tools/feed-watch.ts --index site/data/index.json --output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
       # After the data, so the size report counts what is going out. It leaves site/data alone.
       - name: Build the app shell
         working-directory: web
@@ -179,7 +200,7 @@ jobs:
         working-directory: web
 
   report:
-    name: Open or close the data-pipeline issue
+    name: Open or close the data-pipeline and accuracy-check issues
     needs: [build, deploy, verify]
     if: always()
     runs-on: ubuntu-latest
@@ -191,6 +212,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       DATA: ${{ needs.build.outputs.data }}
       REASON: ${{ needs.build.outputs.reason }}
+      PROBLEM: ${{ needs.build.outputs.problem }}
+      UNCHECKED: ${{ needs.build.outputs.unchecked }}
       BUILD_RESULT: ${{ needs.build.result }}
       DEPLOY_RESULT: ${{ needs.deploy.result }}
       VERIFY_RESULT: ${{ needs.verify.result }}
@@ -200,7 +223,7 @@ jobs:
       - name: Work out whether this run left the site with fresh data
         id: state
         run: |
-          if [ "$DATA" = "fresh" ] && [ "$DEPLOY_RESULT" = "success" ] && [ "$VERIFY_RESULT" = "success" ]; then
+          if [ "$DATA" = "fresh" ] && [ "$DEPLOY_RESULT" = "success" ] && [ "$VERIFY_RESULT" = "success" ] && [ -z "$PROBLEM" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
@@ -223,6 +246,10 @@ jobs:
             first="${since:-$first}"
           fi
           case "$DATA" in
+            fresh) if [ "$DEPLOY_RESULT" = "success" ] && [ "$VERIFY_RESULT" = "success" ]; then DATA=watched; fi ;;
+          esac
+          case "$DATA" in
+            watched) what="The schedule data was built and deployed, and it is the newest feed there is. But: $PROBLEM Look for a new feed from the publisher, and check BC Ferries' own schedules for what is changing." ;;
             kept) what="The feed could not be built into schedule data, so the site is still serving the last good schedule. The page will start warning people once that copy is more than 48 hours old." ;;
             fresh) what="The schedule data was built, but the deploy or the check of the deployed site failed (deploy: $DEPLOY_RESULT, check: $VERIFY_RESULT). The site may still be serving the previous build." ;;
             *) what="The feed could not be built into schedule data and the live schedule could not be copied either, so nothing was deployed. The site is as it was." ;;
@@ -235,6 +262,9 @@ jobs:
             echo "- Latest run: $RUN_URL"
             if [ -n "$REASON" ]; then
               echo "- What the data build said: \`$REASON\`"
+            fi
+            if [ -n "$PROBLEM" ] && [ "$DATA" != "watched" ]; then
+              echo "- And the feed's dates: $PROBLEM"
             fi
             echo
             echo "This issue is kept by \`.github/workflows/site.yml\`. It is updated on every failing run and closed by the first run that succeeds."
@@ -252,8 +282,41 @@ jobs:
           for number in $(gh issue list --state open --label data-pipeline --json number --jq '.[].number'); do
             gh issue close "$number" --comment "Recovered. $RUN_URL built fresh schedule data, deployed it, and the check of the deployed site passed."
           done
+      # A second issue, for a person: the feed is a version nobody has compared with BC Ferries' own site.
+      # The run stays green. The page and the server already say so by themselves.
+      - name: Open the accuracy-check issue, or leave the open one alone
+        if: env.UNCHECKED != '' && steps.state.outputs.skip != 'true'
+        run: |
+          gh label create accuracy-check --color FBCA04 --description "The schedule feed needs comparing with BC Ferries' site again" 2>/dev/null || true
+          number="$(gh issue list --state open --label accuracy-check --json number --jq '.[0].number // empty')"
+          {
+            echo "$UNCHECKED"
+            echo
+            echo "Until someone compares it, no route's record is quoted and every sailing is still \"expected, not confirmed\". Nothing is broken. This is a job for a person:"
+            echo
+            echo "1. Read BC Ferries' schedule pages yourself, in a browser, and write the tables down as in \`docs/accuracy/\`."
+            echo "2. \`npm run build && node scripts/accuracy-compare.mjs <feed.zip> docs/accuracy/<tables>.txt\`"
+            echo "3. Update \`src/accuracy.ts\` and \`docs/accuracy.md\` from what it prints, and release."
+            echo
+            echo "The steps are in \`docs/accuracy.md\`, under \"Doing it again\". Do not automate step 1: bcferries.com's robots.txt disallows those pages to robots."
+            echo
+            echo "- First noticed by: $RUN_URL"
+            echo
+            echo "This issue is kept by \`.github/workflows/site.yml\` and closed by the first run in which the record describes the feed."
+          } > accuracy.md
+          if [ -z "$number" ]; then
+            gh issue create --title "The schedule feed has changed and nobody has compared it with BC Ferries' site" --label accuracy-check --body-file accuracy.md
+          else
+            echo "Issue $number is already open."
+          fi
+      - name: Close the accuracy-check issue, if the record describes this feed again
+        if: env.UNCHECKED == '' && env.DATA == 'fresh'
+        run: |
+          for number in $(gh issue list --state open --label accuracy-check --json number --jq '.[].number'); do
+            gh issue close "$number" --comment "The accuracy record now describes the feed the site is serving. $RUN_URL"
+          done
       - name: Fail the run if the data is not fresh, so it shows red
         if: steps.state.outputs.ok == 'false' && steps.state.outputs.skip != 'true'
         run: |
-          echo "Schedule data: ${DATA:-none}. Build: $BUILD_RESULT, deploy: $DEPLOY_RESULT, check: $VERIFY_RESULT."
+          echo "Schedule data: ${DATA:-none}. Build: $BUILD_RESULT, deploy: $DEPLOY_RESULT, check: $VERIFY_RESULT. ${PROBLEM:+Feed watch: $PROBLEM}"
           exit 1
